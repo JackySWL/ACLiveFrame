@@ -72,6 +72,8 @@ export class PluginLogger {
    * 记录日志条目
    */
   private log(level: LogLevel, message: string, pluginId?: string, error?: Error, context?: Record<string, any>): void {
+    if(/(?:token|cookie|password|secret|authorization|bearer|streamkey|rtmps?:|apikey)/i.test(message))message='[已隐藏敏感日志]';
+    if(app.isPackaged){context=undefined;error=undefined}
     const entry: LogEntry = {
       timestamp: Date.now(),
       level,

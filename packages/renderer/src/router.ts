@@ -19,7 +19,7 @@ const routes = [
   {
     path: '/live/room',
     name: 'LiveRoom',
-    component: () => import('./pages/LiveRoomPage.vue'),
+    component: () => import('./pages/LiveWorkspace.vue'),
     meta: { title: '房间管理' }
   },
   {
@@ -36,8 +36,14 @@ const routes = [
   {
     path: '/live/danmu/:roomId?',
     name: 'LiveDanmu',
-    component: () => import('./pages/LiveDanmuPage.vue'),
+    component: () => import('./pages/LiveWorkspace.vue'),
     meta: { title: '弹幕管理' }
+  },
+  {
+    path: '/live/peach-club',
+    name: 'StudioClub',
+    component: () => import('./pages/StudioClub.vue'),
+    meta: { title: '桃友会' }
   },
   {
     path: '/live/create',
@@ -51,7 +57,7 @@ const routes = [
   },
   {
     path: '/plugins/management',
-    component: () => import('./pages/PluginManagementPage.vue'),
+    component: () => import('./pages/LiveWorkspace.vue'),
     meta: { title: '插件管理', keepAlive: false }
   },
   {
@@ -66,8 +72,13 @@ const routes = [
   },
   {
     path: '/system/settings',
-    component: () => import('./pages/Settings.vue'),
+    component: () => import('./pages/LiveWorkspace.vue'),
     meta: { title: '系统设置' }
+  },
+  {
+    path: '/system/rescue',
+    component: () => import('./pages/RescuePage.vue'),
+    meta: { title: '故障自救' }
   },
   {
     path: '/system/console',
@@ -122,6 +133,16 @@ const router = createRouter({
   routes
 });
 
+// Preserve links saved by existing installs, including links between tabs on the same page.
+router.beforeEach(to=>{
+  const tab=to.query.tab
+  if(to.path==='/system/settings'&&tab==='data'&&to.query.migrate==='1'){
+    return {path:to.path,query:{...to.query,tab:'migrate',migrate:undefined},replace:true}
+  }
+  if(to.path==='/live/room'&&(tab==='goal'||tab==='ranks')){
+    return {path:'/live/danmu',query:{...to.query,tab:'peach',section:tab},hash:to.hash,replace:true}
+  }
+})
 export default router;
 
 // 动态插件路由管理（供插件商店与侧边栏使用）

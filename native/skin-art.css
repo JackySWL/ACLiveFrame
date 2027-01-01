@@ -1,0 +1,158 @@
+/* Shared by the chooser, the desktop window and the OBS browser source. */
+.af-bubble {
+ position:relative;isolation:isolate;overflow:hidden;box-sizing:border-box;
+ min-height:48px;padding:9px 80px 9px 14px;line-height:1.52;overflow-wrap:anywhere;
+}
+.af-bubble::before,.af-bubble::after {
+ content:"";position:absolute;pointer-events:none;z-index:-1;
+ background-position:right center;background-repeat:no-repeat;background-size:contain;
+}
+.af-bubble .face{border:1px solid #fff9}
+.af-bubble:is([data-skin="snowy-cabin"],[data-skin="lucky-lamb"]){
+ min-height:58px;padding:10px min(120px,36%) 10px 15px;
+}
+.af-bubble:is([data-skin="snowy-cabin"],[data-skin="lucky-lamb"]) :is(.nickName,.medalDegree){
+ display:inline-block;max-width:100%;overflow-wrap:anywhere;
+}
+.af-bubble .af-mascot,.af-bubble .af-mascot::before,.af-bubble .af-mascot::after{
+ display:block;position:absolute;pointer-events:none;background-position:center;background-repeat:no-repeat;background-size:contain;
+}
+.af-bubble .af-mascot{z-index:-1}
+.af-bubble[data-skin="snowy-cabin"]{
+ border-radius:18px 18px 6px 18px;
+ box-shadow:inset 0 2px #defaff55,inset 0 -3px #8ce3ff52,inset -54px 0 40px -34px #68ceff45;
+}
+.af-bubble[data-skin="snowy-cabin"]::before{
+ top:-20px;right:0;height:calc(100% + 40px);max-height:168px;width:min(118px,35%);
+ background-image:url('./assets/imgs/skin/snow.svg');background-size:96% auto;background-repeat:repeat-y;
+}
+.af-bubble[data-skin="snowy-cabin"]::after{
+ right:0;bottom:0;width:min(116px,35%);height:min(84px,100%);z-index:-2;
+ background-image:url('./assets/imgs/skin/cabin.svg');background-position:right bottom;
+}
+.af-bubble[data-skin="snowy-cabin"] .af-mascot{
+ bottom:1px;right:3px;width:min(61px,18%);height:min(72px,94%);
+ background-image:url('./assets/imgs/skin/snowman.svg');background-position:right bottom;transform-origin:55% 98%;
+}
+.af-bubble[data-skin="lucky-lamb"]{
+ border-radius:17px 28px 28px 17px;padding-right:min(112px,35%);
+ box-shadow:inset 0 0 0 3px #fff9e4ad,inset 5px 0 #eb6454,inset -50px 0 28px -28px #ff9a8859;
+}
+.af-bubble[data-skin="lucky-lamb"]::before{
+ top:0;right:min(76px,24%);width:min(24px,8%);height:min(57px,92%);transform-origin:50% 0;
+ background-image:url('./assets/imgs/skin/knot.svg');background-position:center top;
+}
+.af-bubble[data-skin="lucky-lamb"]::after{
+ top:0;bottom:0;margin:auto 0;right:3px;width:min(110px,33%);height:min(80px,100%);z-index:-2;
+ background-image:url('./assets/imgs/skin/wishes.svg');background-position:center;
+}
+.af-bubble[data-skin="lucky-lamb"] .af-mascot{
+ right:4px;top:0;bottom:0;margin:auto 0;width:min(74px,23%);height:min(76px,92%);
+ background-image:url('./assets/imgs/skin/lamb.svg');transform-origin:50% 89%;
+}
+.af-bubble[data-skin="lucky-lamb"] .af-mascot::before{
+ content:"";inset:0;background-image:url('./assets/imgs/skin/lambeyes.svg');
+}
+.af-bubble[data-skin="lucky-lamb"] .af-mascot::after{
+ content:"";inset:0;background-image:url('./assets/imgs/skin/packet.svg');transform-origin:50% 86%;
+}
+@keyframes af-fall{
+ 0%{transform:translate(-3px,-17px);opacity:0}
+ 14%,82%{opacity:.97}
+ 55%{transform:translate(1px,3px)}
+ 100%{transform:translate(-2px,19px);opacity:0}
+}
+@keyframes af-snowhello{
+ 0%,48%,100%{transform:rotate(-4deg)}
+ 15%,80%{transform:rotate(4deg) translateY(-1px)}
+}
+@keyframes af-lambhello{
+ 0%,20%,56%,100%{transform:rotate(-3deg)}
+ 30%,46%{transform:rotate(3deg) translateY(1px)}
+ 38%,72%{transform:rotate(1deg) translateY(-1px)}
+}
+@keyframes af-blink{
+ 0%,19%,23%,70%,74%,100%{transform:scaleY(1)}
+ 21%,72%{transform:scaleY(.1)}
+}
+@keyframes af-bow{
+ 0%,20%,56%,100%{transform:translateY(0)}
+ 30%,46%{transform:translateY(-6%) rotate(-4deg)}
+ 38%{transform:translateY(-1%) rotate(3deg)}
+}
+@keyframes af-wish{
+ 0%,100%{opacity:.45;transform:translateY(1px)}
+ 45%{opacity:1;transform:translateY(-2px)}
+}
+.af-bubble[data-skin="star-whale"]{
+ border-radius:21px 8px 21px 8px;
+ box-shadow:inset -28px 0 30px -12px #4788db6b,inset 0 -2px #afffff45;
+}
+.af-bubble[data-skin="star-whale"]::before{
+ top:0;right:3px;bottom:0;width:76px;
+ background-image:url('./assets/imgs/skin/whale.svg');
+}
+.af-bubble[data-skin="star-whale"]::after{
+ top:7px;right:74px;width:53px;height:2px;
+ background:linear-gradient(90deg,transparent,#73f5fc);box-shadow:7px 0 9px #9ea0ff8c;
+ border-radius:80%;transform:rotate(-18deg);
+}
+.af-bubble[data-skin="hanabi-night"]{
+ border-radius:7px 17px 7px 17px;
+ box-shadow:inset 0 0 0 3px #902b4a2e,inset 4px 0 #fbb581b5,inset -24px 0 25px -12px #ffa97350;
+}
+.af-bubble[data-skin="hanabi-night"]::before{
+ top:0;right:5px;width:33px;height:min(56px,100%);transform-origin:top center;
+ background-image:url('./assets/imgs/skin/lantern.svg');background-position:center top;
+}
+.af-bubble[data-skin="hanabi-night"]::after{
+ right:34px;bottom:4px;width:42px;height:calc(100% - 8px);
+ background-image:url('./assets/imgs/skin/hanabi.svg');
+}
+@keyframes af-drift {
+ 0%,100%{transform:translate(-1px,3px) rotate(-3deg)}
+ 50%{transform:translate(2px,-3px) rotate(4deg)}
+}
+@keyframes af-comet {
+ 0%{opacity:0;transform:translate(54px,-2px) rotate(-15deg) scaleX(.1)}
+ 12%{opacity:.9}
+ 34%,100%{opacity:0;transform:translate(-72px,12px) rotate(-15deg) scaleX(1)}
+}
+@keyframes af-sway {
+ from{transform:rotate(-9deg)}
+ to{transform:rotate(9deg)}
+}
+@keyframes af-bloom {
+ 0%,85%,100%{opacity:0;transform:scale(.16)}
+ 18%{opacity:1;transform:scale(.92)}
+ 44%{opacity:.95;transform:scale(1)}
+ 68%{opacity:0;transform:scale(1.09)}
+}
+@media (prefers-reduced-motion:no-preference){
+ .af-bubble[data-skin="snowy-cabin"][data-motion="on"]::before{animation:af-fall 4.8s linear infinite}
+ .af-bubble[data-skin="snowy-cabin"][data-motion="on"] .af-mascot{animation:af-snowhello 6.2s ease-in-out infinite}
+ .af-bubble[data-skin="lucky-lamb"][data-motion="on"]::before{animation:af-sway 2.6s ease-in-out infinite alternate}
+ .af-bubble[data-skin="lucky-lamb"][data-motion="on"]::after{animation:af-wish 2.3s ease-in-out infinite}
+ .af-bubble[data-skin="lucky-lamb"][data-motion="on"] .af-mascot{animation:af-lambhello 4.8s ease-in-out infinite}
+ .af-bubble[data-skin="lucky-lamb"][data-motion="on"] .af-mascot::before{animation:af-blink 5.3s linear infinite}
+ .af-bubble[data-skin="lucky-lamb"][data-motion="on"] .af-mascot::after{animation:af-bow 4.8s ease-in-out infinite}
+ .af-bubble[data-skin="star-whale"][data-motion="on"]::before{animation:af-drift 4.6s ease-in-out infinite}
+ .af-bubble[data-skin="star-whale"][data-motion="on"]::after{animation:af-comet 5.8s ease-out infinite}
+ .af-bubble[data-skin="hanabi-night"][data-motion="on"]::before{animation:af-sway 2.1s ease-in-out infinite alternate}
+ .af-bubble[data-skin="hanabi-night"][data-motion="on"]::after{animation:af-bloom 4.4s ease-out infinite}
+ .af-bubble[data-motion="on"]:nth-child(even)::after,.af-bubble[data-motion="on"]:nth-child(even)::before{animation-delay:-1.5s}
+ .af-bubble[data-motion="on"]:nth-child(3n)::after,.af-bubble[data-motion="on"]:nth-child(3n)::before{animation-delay:-3s}
+ .af-bubble:nth-child(even){--af-delay:-1.7s}
+ .af-bubble:nth-child(3n){--af-delay:-3.1s}
+ .af-bubble[data-motion="on"] .af-mascot,.af-bubble[data-motion="on"] .af-mascot::before,.af-bubble[data-motion="on"] .af-mascot::after{animation-delay:var(--af-delay,0s)}
+ .flow:not(.newest-first)>.af-bubble[data-motion="on"]:nth-last-child(n+7) .af-mascot,
+ .flow:not(.newest-first)>.af-bubble[data-motion="on"]:nth-last-child(n+7) .af-mascot::before,
+ .flow:not(.newest-first)>.af-bubble[data-motion="on"]:nth-last-child(n+7) .af-mascot::after,
+ .flow.newest-first>.af-bubble[data-motion="on"]:nth-child(n+7) .af-mascot,
+ .flow.newest-first>.af-bubble[data-motion="on"]:nth-child(n+7) .af-mascot::before,
+ .flow.newest-first>.af-bubble[data-motion="on"]:nth-child(n+7) .af-mascot::after,
+ .flow:not(.newest-first)>.af-bubble[data-motion="on"]:nth-last-child(n+7)::before,
+ .flow:not(.newest-first)>.af-bubble[data-motion="on"]:nth-last-child(n+7)::after,
+ .flow.newest-first>.af-bubble[data-motion="on"]:nth-child(n+7)::before,
+ .flow.newest-first>.af-bubble[data-motion="on"]:nth-child(n+7)::after{animation:none}
+}

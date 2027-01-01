@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref, reactive, computed } from 'vue'
+import { ref, reactive, computed, watch, onScopeDispose, getCurrentScope } from 'vue'
 import { useAccountStore } from './account'
 import { useRoomStore } from './room'
 import type { RoomStatusEventPayload } from '../types/events'
@@ -37,10 +37,48 @@ export const useLiveStore = defineStore('live', () => {
   const statsByRoom = reactive<Record<string, LiveStats>>({})
   const watchlistGlobalTimer = ref<number | null>(null)
   let subscribed = false
+  let unsubscribe:(()=>void)|undefined
   const loadedRoomsHistory = new Set<string>()
   const messageIdsByRoom: Record<string, Set<string>> = {}
   const firstEventTsByRoom: Record<string, number> = {}
 
+  let accountEpoch = 0, pollEpoch = 0
+  const roomSessions = new Map<string,string>()
+  const roomEvents=new Map<string,number>()
+  const recentEvents = new Map<string,Set<string>>()
+  const pendingHistory = new Map<string,Promise<void>>()
+  const pendingAudience = new Map<string,Promise<void>>()
+
+  function bindSession(room:string, id:string) {
+    if (!room || !id) return
+    const old=roomSessions.get(room)
+    if(old && old!==id){
+      loadedRoomsHistory.delete(room)
+      pendingHistory.delete(room)
+      recentEvents.delete(room)
+      delete firstEventTsByRoom[room]
+      delete messageIdsByRoom[room]
+      delete messagesByRoom[room]
+      delete audienceByRoom[room]
+      delete giftMapByRoom[room]
+      delete statsByRoom[room]
+    }
+    roomSessions.set(room,id)
+  }
+  function once(map:Map<string,Promise<void>>,key:string,load:()=>Promise<void>){
+    const current=map.get(key)
+    if(current)return current
+    const pending=load().finally(()=>{if(map.get(key)===pending)map.delete(key)})
+    map.set(key,pending)
+    return pending
+  }
+  function giftKey(uid:number,name:string){
+    return uid>0?String(uid):'guest:'+name.trim()
+  }
+  function displayAmount(raw:string) {
+    const amount = Number(raw.replace(/[^\d.]/g,'')) || 0
+    return amount * (raw.includes('亿') ? 1e8 : raw.includes('万') ? 1e4 : 1)
+  }
   let messageSeq = 0
 
   function makeMessageId(roomId: string, type: string, data: any, ts: number): string {
@@ -51,6 +89,7 @@ export const useLiveStore = defineStore('live', () => {
 
   function setLiveStarted(id: string, details?: { title?: string; cover?: string; startTime?: number }) {
     liveId.value = String(id)
+    void (window as any).electronApi?.studio?.('sessionStart', {id:String(id),title:details?.title,owner:useAccountStore()?.userInfo?.userID})?.catch(console.warn)
     isLive.value = true
     if (details) {
       if (typeof details.title === 'string') liveInfo.title = details.title
@@ -66,33 +105,20 @@ export const useLiveStore = defineStore('live', () => {
       }
       const account = useAccountStore()
       const uid = account?.userInfo?.userID ? String(account.userInfo.userID) : ''
-      let connected = false
-      try {
-        if ((window as any).electronApi?.room?.status && uid) {
-          const st = await (window as any).electronApi?.room.status(uid)
-          connected = st && typeof st.status === 'string' ? st.status === 'connected' : false
-        } else {
-          const base = getApiBase()
-          const url = new URL('/api/acfun/danmu/connection-state', base)
-          const r = await fetch(url.toString(), { method: 'GET' })
-          const cs = await r.json()
-          connected = !!(cs && cs.success && cs.data && cs.data.connected === true)
-        }
-      } catch {}
+      if (!uid) return
 
-      if (connected) {
-        isLive.value = true
-        return
-      }
-
+      const epoch=pollEpoch
       const base = getApiBase()
-      const r = await fetch(new URL('/api/acfun/live/stream-status', base).toString(), { method: 'GET' })
+      const r = await fetch(new URL('/api/acfun/live/stream-status', base).toString(), { method: 'GET', signal:AbortSignal.timeout(12000) })
       const res = await r.json()
+      if (epoch!==pollEpoch || uid !== String(account?.userInfo?.userID||'') || isLive.value) return
       if (res && res.success && res.data) {
-        const ld = String(res.data.liveID || '')
+        const ld = String(res.data.liveID || res.data.liveId || '')
         isLive.value = !!ld
-        if (ld && !liveId.value) {
+        if (!ld) void (window as any).electronApi?.studio?.('sessionIdle',{owner:uid})?.catch(console.warn)
+        if (ld && ld!==liveId.value) {
           liveId.value = ld
+          void (window as any).electronApi?.studio?.('sessionStart',{id:ld,owner:uid,title:res.data.title})?.catch(console.warn)
         }
         if (typeof res.data.title === 'string') liveInfo.title = res.data.title || liveInfo.title
         if (typeof res.data.liveCover === 'string') liveInfo.cover = res.data.liveCover || liveInfo.cover
@@ -105,15 +131,19 @@ export const useLiveStore = defineStore('live', () => {
     }
   }
 
-  async function loadAudience() {
+  function loadAudience() {
+    return once(pendingAudience,'self:'+liveId.value,fetchAudience)
+  }
+  async function fetchAudience() {
     try {
-      const account = useAccountStore()
+      const epoch=accountEpoch
       const currentLiveId = liveId.value
       if (currentLiveId) {
         const urlWatch = new URL('/api/acfun/live/watching-list', getApiBase())
         urlWatch.searchParams.set('liveId', String(currentLiveId))
-        const res = await fetch(urlWatch.toString(), { method: 'GET' })
+        const res = await fetch(urlWatch.toString(), { method: 'GET', signal:AbortSignal.timeout(12000) })
         const data = await res.json()
+        if (epoch!==accountEpoch || liveId.value!==currentLiveId) return
         if (data && data.success && Array.isArray(data.data)) {
           const mapped = data.data.map((w: any) => ({
             userID: Number(w.userInfo?.userID || 0),
@@ -133,8 +163,8 @@ export const useLiveStore = defineStore('live', () => {
             const name = String(w?.userInfo?.nickname || '')
             const avatar = normalizeAvatarUrl(String(w?.userInfo?.avatar || ''))
             const raw = String(w?.displaySendAmount || '')
-            const val = Number(raw.replace(/[^\d.]/g, '')) || 0
-            const key = String(uid || name || Math.random())
+            const val = displayAmount(raw)
+          const key = giftKey(uid,name)
             const prev = roomMap[key]
             if (prev) {
               prev.value = Math.max(prev.value, val)
@@ -153,7 +183,11 @@ export const useLiveStore = defineStore('live', () => {
     }
   }
 
-  async function loadRoomMessageHistory(roomId: string) {
+  function loadRoomMessageHistory(roomId: string) {
+    return once(pendingHistory,String(roomId),()=>readRoomHistory(roomId))
+  }
+  async function readRoomHistory(roomId:string) {
+    const epoch=accountEpoch
     try {
       if (loadedRoomsHistory.has(String(roomId))) {
         return
@@ -166,16 +200,17 @@ export const useLiveStore = defineStore('live', () => {
       url.searchParams.set('page', '1')
       const roomStore = useRoomStore()
       const room = roomStore.getRoomById(String(roomId))
-      const liveKey = String(room?.liveId || '')
-      if (liveKey) {
-        url.searchParams.set('live_id', liveKey)
-      }
+      const liveKey = roomSessions.get(roomId) || String(room?.liveId || '')
+      if (!liveKey) return
+      url.searchParams.set('live_id', liveKey)
       const ts0 = firstEventTsByRoom[String(roomId)]
       if (Number.isFinite(ts0) && ts0 > 0) {
         url.searchParams.set('to_ts', String(ts0 - 1))
       }
-      const r = await fetch(url.toString(), { method: 'GET' })
+      const r = await fetch(url.toString(), { method: 'GET', signal:AbortSignal.timeout(12000) })
       const res = await r.json()
+      const currentKey = roomSessions.get(roomId) || String(roomStore.getRoomById(roomId)?.liveId || '')
+      if(epoch!==accountEpoch || currentKey!==liveKey || !Array.isArray(res?.items))return
       const list = Array.isArray(res?.items) ? res.items : []
       const items: any[] = []
       for (const ev of list) {
@@ -203,7 +238,6 @@ export const useLiveStore = defineStore('live', () => {
           })
         }
       }
-      items.sort((a, b) =>  a.time-b.time )
       const key = String(roomId)
       const arr = messagesByRoom[key] || []
       const set = messageIdsByRoom[key] || (messageIdsByRoom[key] = new Set<string>())
@@ -215,7 +249,7 @@ export const useLiveStore = defineStore('live', () => {
       }
       arr.sort((a, b) => a.time-b.time)
       if (arr.length > 50) {
-        arr.splice(0, arr.length - 50)
+        for(const old of arr.splice(0, arr.length - 50))set.delete(old.id)
       }
       messagesByRoom[key] = arr
       loadedRoomsHistory.add(String(roomId))
@@ -244,42 +278,38 @@ export const useLiveStore = defineStore('live', () => {
   }
 
   function attachDanmuStatsListener() {
-    console.log('[DANMU-RENDERER] attachDanmuStatsListener - 开始附加弹幕监听器');
     try {
       if (subscribed) {
-        console.log('[DANMU-RENDERER] attachDanmuStatsListener - 已经订阅，跳过');
         return;
       }
       subscribed = true
-      console.log('[DANMU-RENDERER] attachDanmuStatsListener - 设置订阅状态为true');
 
       const handler = async (msg: any) => {
-        console.log(`[DANMU-RENDERER] handler - 收到弹幕事件，类型: ${msg?.event_type}, 房间: ${msg?.room_id}`);
         try {
           const rid = String(msg?.room_id || '')
+          if (!rid || Object.hasOwn(Object.prototype,rid) || rid==='prototype')return
           const raw = (msg && msg.raw) || {}
-          const data = (raw && (raw.data || raw)) || {}
+          const data = raw.data ?? raw
           const typeNorm = String(msg?.event_type || '')
           const rawAction = String(((data as any)?.actionType) ?? ((raw as any)?.actionType) ?? ((raw as any)?.type) ?? '')
           const mapped = rawAction === 'enterRoom' ? 'enter' : (rawAction === 'followAuthor' ? 'follow' : (rawAction === 'richText' ? 'system' : rawAction))
           const type = mapped || typeNorm
           const isHistory = !!(msg?.isHistory || (msg as any)?.raw?.isHistory || (msg as any)?.raw?.raw?.isHistory)
-          if (type === 'recentComment') { return }
-          const roomStore = useRoomStore()
-          const account = useAccountStore()
-          const myUid = String(account?.userInfo?.userID || '')
-          const room = roomStore.getRoomById(rid)
-          const liverUid = String(room?.streamer?.userId || (room as any)?.liverUID || '')
+          if (type === 'recentComment' || isHistory || raw.danmuInfo?.isHistory || raw.isTest || data?.isTest) return
+          const eventId = raw.messageKey || raw.messageId || raw.danmuInfo?.messageId || data?.messageId
+          if (eventId) {
+            const keys = recentEvents.get(rid) || new Set<string>()
+            const id = type+':'+eventId
+            if(keys.has(id))return
+            keys.add(id)
+            if(keys.size>3000)keys.delete(keys.values().next().value!)
+            recentEvents.set(rid,keys)
+          }
           const keyId = rid
           if (!firstEventTsByRoom[keyId]) {
             const ts0 = Number((msg as any)?.ts ?? Date.now())
             firstEventTsByRoom[keyId] = ts0
-            if (!loadedRoomsHistory.has(keyId)) {
-              try {
-                await loadRoomMessageHistory(keyId)
-                loadedRoomsHistory.add(keyId)
-              } catch {}
-            }
+            if (!loadedRoomsHistory.has(keyId)) void loadRoomMessageHistory(keyId)
           }
           if (type === 'displayInfo') {
             const oc = Number((data as any).watchingCount)
@@ -289,51 +319,49 @@ export const useLiveStore = defineStore('live', () => {
             if (Number.isFinite(lc)) prev.likeCount = lc
             statsByRoom[keyId] = prev
           } else if (type === 'bananaCount') {
-            const bc = Number((data as any)?.data ?? data)
+            const bc = Number((data as any)?.bananaCount ?? (data as any)?.data ?? data)
             const prev = statsByRoom[keyId] || { onlineCount: 0, likeCount: 0, giftCount: 0, bananaCount: 0 }
             if (Number.isFinite(bc)) prev.bananaCount = bc
             statsByRoom[keyId] = prev
           } else if (type === 'danmaku' || type === 'comment') {
-            console.log(`[DANMU-RENDERER] handler - 处理弹幕消息，房间: ${keyId}, 内容长度: ${String((data as any)?.content ?? '').length}`);
-            if (isHistory) {
-              console.log(`[DANMU-RENDERER] handler - 跳过历史弹幕消息`);
-              return;
-            }
-            const content = String((data as any)?.content ?? '')
+            const content = String((data as any)?.content ?? msg?.content ?? '')
             const ts = getTs(msg)
             const item = buildItem(keyId, 'comment', data, ts, content)
-            console.log(`[DANMU-RENDERER] handler - 追加弹幕消息到房间: ${keyId}`);
             appendRoomMessage(keyId, item)
           } else if (type === 'gift') {
-            console.log(`[DANMU-RENDERER] handler - 处理礼物消息，房间: ${keyId}`);
-            const uid = Number((data as any)?.userId ?? (data as any)?.userInfo?.userID ?? 0)
-            const name = String((data as any)?.username ?? (data as any)?.userInfo?.nickname ?? (data as any)?.danmuInfo?.userInfo?.nickname ?? '')
+            const rawUid = Number(data?.userId ?? data?.userInfo?.userID ?? data?.danmuInfo?.userInfo?.userID ?? msg?.user_id ?? 0)
+            const uid = Number.isFinite(rawUid) && rawUid > 0 ? rawUid : 0
+            const name = String((data as any)?.username ?? (data as any)?.userInfo?.nickname ?? (data as any)?.danmuInfo?.userInfo?.nickname ?? msg?.user_name ?? '')
             const avatar = normalizeAvatarUrl(String((data as any)?.danmuInfo?.userInfo?.avatar ?? (data as any)?.user?.avatar ?? (data as any)?.userInfo?.avatar ?? (data as any)?.avatar ?? '') || `https://cdn.ui-avatars.com/api/?name=${encodeURIComponent(name || '用户')}`)
-            const value = Number((data as any)?.value || (data as any)?.price || 1)
-            const key = String(uid || name || Math.random())
+            const detail = data.giftDetail ?? data.gift ?? {}
+            const giftCount = Number(data.count ?? data.giftCount ?? 1)
+            if(!Number.isSafeInteger(giftCount)||giftCount<1||giftCount>1e8)return
+            const amount = Number(data.value ?? Number(data.price ?? detail.price ?? 0)*giftCount)
+            const value = Number.isFinite(amount)&&amount>0 ? amount : 0
+            const key = giftKey(uid,name)
             const prevGift = giftMap[key]
             if (prevGift) {
               prevGift.value += value
-              prevGift.count += 1
+              prevGift.count += giftCount
             } else {
-              giftMap[key] = { userID: uid, nickname: name, avatar, value, count: 1 }
+              giftMap[key] = { userID: uid, nickname: name, avatar, value, count: giftCount }
             }
             const roomMap = giftMapByRoom[keyId] || (giftMapByRoom[keyId] = {})
             const prevRoomGift = roomMap[key]
             if (prevRoomGift) {
               prevRoomGift.value += value
-              prevRoomGift.count += 1
+              prevRoomGift.count += giftCount
             } else {
-              roomMap[key] = { userID: uid, nickname: name, avatar, value, count: 1 }
+              roomMap[key] = { userID: uid, nickname: name, avatar, value, count: giftCount }
             }
           const prevStats = statsByRoom[keyId] || { onlineCount: 0, likeCount: 0, giftCount: 0, bananaCount: 0 }
-          prevStats.giftCount += 1
+          prevStats.giftCount += giftCount
           statsByRoom[keyId] = prevStats
-          const giftName = String((data as any).giftDetail?.giftName)
-          const giftCount = Number((data as any)?.count)
-          console.log(data)
+          const giftName = String(detail.giftName || detail.name || data.giftName || (data.peachSource==='homepage_gift_message'?'主页桃子':'礼物'))
           const content = `送出了「${giftName}」x${Number.isFinite(giftCount) && giftCount > 0 ? giftCount : 1}`
           const ts = Number((msg as any)?.ts ?? Date.now())
+          const rawMedal = (data as any)?.danmuInfo?.userInfo?.medal ?? (data as any)?.userInfo?.medal
+          const hasValidMedal = rawMedal && (String(rawMedal.clubName || '').trim().length > 0 || Number(rawMedal.level || 0) > 0)
           const item = {
             id: makeMessageId(keyId, 'gift', data, ts),
             type: 'gift',
@@ -343,12 +371,11 @@ export const useLiveStore = defineStore('live', () => {
             time: ts,
             userId: uid || undefined,
             userName: name || undefined,
-            medal: ((data as any)?.danmuInfo?.userInfo?.medal ?? (data as any)?.userInfo?.medal) ? {
-              clubName: String(((data as any)?.danmuInfo?.userInfo?.medal ?? (data as any)?.userInfo?.medal).clubName || ''),
-              level: Number(((data as any)?.danmuInfo?.userInfo?.medal ?? (data as any)?.userInfo?.medal).level || 0)
+            medal: hasValidMedal ? {
+              clubName: String(rawMedal.clubName || ''),
+              level: Number(rawMedal.level || 0)
             } : undefined
           }
-          console.log(`[DANMU-RENDERER] handler - 追加礼物消息到房间: ${keyId}`);
           appendRoomMessage(keyId, item)
         } else if (type === 'like') {
           const delta = Number((data as any)?.likeDelta ?? (data as any)?.likeCount ?? NaN)
@@ -376,54 +403,65 @@ export const useLiveStore = defineStore('live', () => {
         }
         } catch {}
       }
-      ;(window as any).electronApi?.on('room.event', handler)
+
       const statusHandler = async (payload: RoomStatusEventPayload) => {
         try {
           const rid = String(payload?.roomId || payload?.room_id || '')
+          const epoch=accountEpoch
           const status = String(payload?.status || '')
+          const connected = status === 'connected' || status === 'open'
+          if(!rid)return
+          const rev=(roomEvents.get(rid)||0)+1;roomEvents.set(rid,rev)
           const liveKey = String(payload?.liveId || '')
           const si = (payload as any)?.streamInfo || null
           if (rid && liveKey) {
+            bindSession(rid,liveKey)
             try { useRoomStore().updateRoomSettings(rid, { liveId: liveKey }) } catch {}
           }
           if (rid && si) {
             try { useRoomStore().updateRoomSettings(rid, { streamInfo: si }) } catch {}
           }
-          if (rid && status === 'connected') {
+          if (connected) {
             if (!liveKey) {
               try {
                 const d = await (window as any).electronApi?.room?.details?.(rid)
-                if (d && d.success && d.data && typeof d.data.liveId === 'string' && d.data.liveId) {
+                if(epoch!==accountEpoch||roomEvents.get(rid)!==rev)return
+                if (d && d.success && d.data && !d.data.stale && typeof d.data.liveId === 'string' && d.data.liveId) {
+                  bindSession(rid,String(d.data.liveId))
                   try { useRoomStore().updateRoomSettings(rid, { liveId: String(d.data.liveId) }) } catch {}
                 }
               } catch {}
             }
           }
-          if (rid && status === 'connected' && !loadedRoomsHistory.has(rid)) {
-            loadRoomMessageHistory(rid).then(() => {
-              loadedRoomsHistory.add(rid)
-            }).catch(() => {})
+          if (connected && roomSessions.has(rid) && !loadedRoomsHistory.has(rid)) {
+            void loadRoomMessageHistory(rid)
           }
         } catch {}
       }
-      ;(window as any).electronApi?.on('room.status', statusHandler)
-    } catch {}
+      const ipc=(window as any).electronApi
+      if(!ipc?.on){subscribed=false;return}
+      unsubscribe=()=>{
+        ipc.off?.('room.event',handler)
+        ipc.off?.('room.status',statusHandler)
+        subscribed=false
+      }
+      ipc.on('room.event',handler)
+      ipc.on('room.status',statusHandler)
+    } catch {unsubscribe?.();subscribed=false}
   }
 
   function startPolling() {
     try {
-      if (refreshTimer.value) return
+      if (refreshTimer.value||!useAccountStore()?.userInfo?.userID) return
+      let busy=false
+      const epoch=++pollEpoch
       const runOnce = async () => {
-        if (isLive.value) {
-          await loadAudience()
-        } else {
-          await ensureLiveId()
-          if (isLive.value) {
-            await loadAudience()
-          } else {
-          // 停止时不再重置根字段，按房间数据保持原状
-          }
-        }
+        if(busy||epoch!==pollEpoch)return
+        busy=true
+        try{
+          if(!isLive.value)await ensureLiveId()
+          if(epoch===pollEpoch && isLive.value)await loadAudience()
+        } finally {busy=false}
       }
       // 先执行一次，随后进入轮询
       runOnce()
@@ -444,7 +482,12 @@ export const useLiveStore = defineStore('live', () => {
     return arr
   }
 
-  async function fetchWatchingListForRoom(roomId: string) {
+  function fetchWatchingListForRoom(roomId: string) {
+    const id=useRoomStore().getRoomById(String(roomId))?.liveId
+    return once(pendingAudience,roomId+':'+id,()=>readAudience(roomId))
+  }
+  async function readAudience(roomId: string) {
+    const epoch=accountEpoch
     try {
       const roomStore = useRoomStore()
       const room = roomStore.getRoomById(String(roomId))
@@ -452,8 +495,9 @@ export const useLiveStore = defineStore('live', () => {
       if (!liveKey) return
       const urlWatch = new URL('/api/acfun/live/watching-list', getApiBase())
       urlWatch.searchParams.set('liveId', liveKey)
-      const res = await fetch(urlWatch.toString(), { method: 'GET' })
+      const res = await fetch(urlWatch.toString(), { method: 'GET', signal:AbortSignal.timeout(12000) })
       const data = await res.json()
+      if(epoch!==accountEpoch || String(roomStore.getRoomById(String(roomId))?.liveId||'')!==liveKey)return
       if (data && data.success && Array.isArray(data.data)) {
         const mapped = data.data.map((w: any) => ({
           userID: Number(w.userInfo?.userID || 0),
@@ -472,8 +516,8 @@ export const useLiveStore = defineStore('live', () => {
           const name = String(w?.userInfo?.nickname || '')
           const avatar = normalizeAvatarUrl(String(w?.userInfo?.avatar || ''))
           const raw = String(w?.displaySendAmount || '')
-          const val = Number(raw.replace(/[^\d.]/g, '')) || 0
-          const key = String(uid || name || Math.random())
+          const val = displayAmount(raw)
+          const key = giftKey(uid,name)
           const prev = roomMap[key]
           if (prev) {
             prev.value = Math.max(prev.value, val)
@@ -496,7 +540,9 @@ export const useLiveStore = defineStore('live', () => {
       const seg = src.split('/').filter(Boolean)
       const last = seg[seg.length - 1] || ''
       const cleaned = last.replace(/[#?].*$/, '')
-      return cleaned
+      if(!cleaned||cleaned==='manage')return String(useAccountStore().userInfo?.userID||'')
+      const store=useRoomStore()
+      return store.getRoomById(cleaned)?.id||store.rooms?.find(x=>x.liveId===cleaned)?.id||cleaned
     } catch { return '' }
   }
 
@@ -509,7 +555,7 @@ export const useLiveStore = defineStore('live', () => {
   }
 
   const watchlistGlobalIntervalMs = ref<number>(15000)
-  let watchlistEventsBound = false
+  let watchlistHandler:(()=>void)|undefined
 
   async function runGlobalWatchlistTick() {
     try {
@@ -521,28 +567,20 @@ export const useLiveStore = defineStore('live', () => {
   }
 
   function startGlobalWatchingListPolling(intervalMs = 15000) {
-    watchlistGlobalIntervalMs.value = intervalMs
-    if (watchlistGlobalTimer.value) {
-      clearInterval(watchlistGlobalTimer.value)
-      watchlistGlobalTimer.value = null
+    watchlistGlobalIntervalMs.value=Number.isFinite(intervalMs)?Math.min(86400000,Math.max(1000,Math.trunc(intervalMs))):15000
+    const reschedule=()=>{
+      if(watchlistGlobalTimer.value)clearInterval(watchlistGlobalTimer.value)
+      watchlistGlobalTimer.value=null
+      if(!isOnLiveManagePage()||!getCurrentManageRoomIdFromLocation())return
+      void runGlobalWatchlistTick()
+      watchlistGlobalTimer.value=setInterval(runGlobalWatchlistTick,watchlistGlobalIntervalMs.value) as unknown as number
     }
-    runGlobalWatchlistTick()
-    watchlistGlobalTimer.value = setInterval(runGlobalWatchlistTick, watchlistGlobalIntervalMs.value) as unknown as number
-    if (!watchlistEventsBound) {
-      const handler = () => {
-        try {
-          runGlobalWatchlistTick()
-          if (watchlistGlobalTimer.value) {
-            clearInterval(watchlistGlobalTimer.value)
-            watchlistGlobalTimer.value = null
-          }
-          watchlistGlobalTimer.value = setInterval(runGlobalWatchlistTick, watchlistGlobalIntervalMs.value) as unknown as number
-        } catch {}
-      }
-      window.addEventListener('hashchange', handler)
-      window.addEventListener('popstate', handler)
-      watchlistEventsBound = true
+    if(!watchlistHandler){
+      watchlistHandler=reschedule
+      window.addEventListener('hashchange',reschedule)
+      window.addEventListener('popstate',reschedule)
     }
+    reschedule()
   }
 
   function stopGlobalWatchingListPolling() {
@@ -551,15 +589,15 @@ export const useLiveStore = defineStore('live', () => {
       clearInterval(t)
       watchlistGlobalTimer.value = null
     }
-    if (watchlistEventsBound) {
-      try {
-        // 由于无法获取先前的回调引用，这里通过重置定时器达到目的；事件监听保持幂等无需重复绑定
-      } catch {}
-      watchlistEventsBound = false
+    if (watchlistHandler) {
+      window.removeEventListener('hashchange',watchlistHandler)
+      window.removeEventListener('popstate',watchlistHandler)
+      watchlistHandler=undefined
     }
   }
 
   function stopPolling() {
+    pollEpoch++
     if (refreshTimer.value) {
       clearInterval(refreshTimer.value)
       refreshTimer.value = null
@@ -567,10 +605,30 @@ export const useLiveStore = defineStore('live', () => {
   }
 
   function handleLiveStop() {
+    if (liveId.value) void (window as any).electronApi?.studio?.('sessionEnd',{id:String(liveId.value),owner:useAccountStore()?.userInfo?.userID})?.catch(console.warn)
     isLive.value = false
+    liveId.value = null
     stopPolling()
   }
 
+  watch(()=>useAccountStore().userInfo?.userID, (uid,old) => {
+    if(String(uid||'')===String(old||''))return
+    accountEpoch++
+    loadedRoomsHistory.clear();pendingHistory.clear();pendingAudience.clear();recentEvents.clear();roomSessions.clear();roomEvents.clear()
+    for(const map of [giftMap,giftMapByRoom,audienceByRoom,messagesByRoom,statsByRoom,messageIdsByRoom,firstEventTsByRoom]){
+      for(const key of Object.keys(map))delete map[key]
+    }
+    isLive.value=false;liveId.value=null
+    Object.assign(liveInfo,{title:'',cover:'',startTime:0})
+    Object.assign(stats,{onlineCount:0,likeCount:0,giftCount:0,bananaCount:0})
+    stopPolling();if(uid)startPolling()
+  })
+  if(getCurrentScope())onScopeDispose(()=>{
+    accountEpoch++
+    stopPolling()
+    stopGlobalWatchingListPolling()
+    unsubscribe?.()
+  })
   attachDanmuStatsListener()
   startPolling()
   startGlobalWatchingListPolling()
@@ -596,7 +654,7 @@ export const useLiveStore = defineStore('live', () => {
     set.add(item.id)
     arr.push(item)
     if (arr.length > 50) {
-      arr.splice(0, arr.length - 50)
+      for(const old of arr.splice(0, arr.length - 50))set.delete(old.id)
     }
     messagesByRoom[key] = arr
   }

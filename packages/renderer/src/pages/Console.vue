@@ -31,13 +31,22 @@
           </t-input>
           <t-button 
             theme="primary" 
+            @click="$router.push('/system/rescue')"
+            class="export-btn"
+          >
+            <template #icon><t-icon name="download" /></template>
+            故障日志
+          </t-button>
+          <t-button
+            variant="outline"
+            title="仅供本机使用，可能包含私人信息"
             @click="exportLogs"
             class="export-btn"
           >
             <template #icon>
               <t-icon name="download" />
             </template>
-            导出日志
+            另存原始日志
           </t-button>
           <t-button 
             theme="default" 
@@ -313,6 +322,7 @@ const handleScroll = () => {
 
 
 const exportLogs = async () => {
+  if(!window.confirm('原始日志可能含账号、聊天内容或连接信息。仅供本机调试，请勿发送给他人。反馈请取消，改用「故障日志」。仍要另存吗？'))return
   try {
     const data = filteredLogs.value
     const suggested = `logs-${Date.now()}.json`

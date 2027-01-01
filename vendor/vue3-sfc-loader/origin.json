@@ -1,0 +1,9 @@
+{
+  "name": "vue3-sfc-loader",
+  "version": "0.9.5",
+  "license": "MIT",
+  "repository": "https://github.com/FranckFreiburger/vue3-sfc-loader",
+  "source": "https://registry.npmjs.org/vue3-sfc-loader/-/vue3-sfc-loader-0.9.5.tgz",
+  "integrity": "sha512-RuzFftbFjdYV81zKnL1/SsaOhq5DXtxuclU3auo8pyI3uprvyD9ssgvxNQ5otBYnqePGCD8P+qgDlVaRPyMvfg==",
+  "sha256": "01157411a87ceb2695d6ab26295347f37144a7194550e359e4dc9ab378d5773b"
+}

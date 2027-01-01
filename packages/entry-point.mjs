@@ -25,4 +25,25 @@ function getMainModulePath() {
 }
 
 // 直接加载并运行主进程模块（其为 CJS，导出为 side-effect 入口）
-require(getMainModulePath());
+const offline=process.argv.includes('--aclive-simulation') || require('../package.json').offlineSimulation===true;
+if (!offline && app.isPackaged && !process.argv.includes('--aclive-self-check')) {
+  const dir=path.join(app.getPath('appData'),'ACLiveFrame-Phase6-Internal');
+  require('node:fs').mkdirSync(dir,{recursive:true});
+  app.setPath('userData',dir);
+  app.setPath('sessionData',dir);
+  delete process.env.VITE_DEV_SERVER_URL;
+  process.env.ACFRAME_INSTALL_VUE_DEVTOOLS='0';
+}
+if (!offline && !app.isPackaged) {
+  const profile = path.join(app.getPath('appData'), 'ACLiveFrame-Phase6-Dev');
+  require('node:fs').mkdirSync(profile,{recursive:true});
+  app.setPath('userData',profile);
+  process.env.ACFRAME_INSTALL_VUE_DEVTOOLS ||= '0';
+}
+if (process.argv.includes('--aclive-self-check')) {
+  require('../native-smoke.cjs');
+} else if (offline) {
+  require('../native/simulation-window.cjs');
+} else {
+  require(getMainModulePath());
+}

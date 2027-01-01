@@ -283,7 +283,7 @@
         >
           <t-switch v-model="addForm.autoConnect" />
           <template #help>
-            <span>启动时自动连接此房间</span>
+            <span>勾选后，添加时或软件启动时发现正在直播会连接采集。关闭时只保存房间。</span>
           </template>
         </t-form-item>
       </t-form>
@@ -382,7 +382,7 @@
 
 <script setup lang="ts">
 /* eslint-disable vue/no-v-model-argument */
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useRoomStore, type Room } from '../stores/room';
 import { getApiBase } from '../utils/hosting';
@@ -504,13 +504,9 @@ const getStatusText = (status: string) => {
   };
 
 // 辅助函数：从输入中提取房间ID
-const extractRoomId = (input: string): string => {
-  if (input.includes('live.acfun.cn/live/')) {
-    const match = input.match(/live\.acfun\.cn\/live\/(\d+)/);
-    if (match) return match[1];
-  }
-  // 仅保留数字
-  return input.replace(/\D+/g, '');
+const extractRoomId = (input:string):string=>{
+  const m=/^(?:https?:\/\/live\.acfun\.cn\/live\/)?([1-9]\d*)\/?(?:[?#].*)?$/i.exec(String(input||'').trim());
+  return m&&Number.isSafeInteger(+m[1])?m[1]:'';
 };
 
 const validateRoomId = () => {
@@ -585,14 +581,17 @@ const searchOptions = computed(() => {
 });
 
 // 使用 getChannelList 获取直播列表
+let hotRequest:AbortController|undefined;
 const fetchHotLives = async () => {
+  if(hotLoading.value)return;
+  hotRequest=new AbortController();
   try {
     hotLoading.value = true;
     const url = new URL('/api/acfun/live/channel-list', getApiBase());
     url.searchParams.set('filters', JSON.stringify([{ filterType: 1, filterId: 0 }]));
     url.searchParams.set('count', '200');
     
-    const r = await fetch(url.toString(), { method: 'GET' });
+    const r = await fetch(url.toString(), {method:'GET',signal:AbortSignal.any([hotRequest.signal,AbortSignal.timeout(10000)])});
     const res = await r.json();
     if (res?.success) {
       hotLives.value = Array.isArray(res?.data?.liveList) ? res.data.liveList : [];
@@ -602,6 +601,7 @@ const fetchHotLives = async () => {
   } catch {
     hotLives.value = [];
   } finally {
+    hotRequest=undefined;
     hotLoading.value = false;
   }
 };
@@ -618,6 +618,7 @@ const debouncedSearch = debounce((value: string) => {
 }, 2000);
 
 // 搜索输入处理
+onUnmounted(()=>{debouncedSearch.cancel();hotRequest?.abort()});
 const onSearchInput = (value: string) => {
   roomSearchKeyword.value = value;
   
@@ -681,11 +682,12 @@ const onSearchBlur = () => {
 
 const addRoom = async () => {
   const valid = await addFormRef.value?.validate();
-  if (!valid) return false;
+  if (valid!==true) return false;
 
   try {
     validateRoomId();
     const inputId = addForm.value.roomId;
+    if(!inputId){window.electronApi?.popup.toast('请填写有效房间 ID 或直播链接');return false}
     const existed = roomStore.getRoomById(inputId);
     if (existed) {
       try { window.electronApi?.popup.toast('房间已存在，请不要重复添加'); } catch {}
@@ -693,11 +695,11 @@ const addRoom = async () => {
     }
     // 构建房间URL
     const roomUrl = `https://live.acfun.cn/live/${addForm.value.roomId}`;
-    await roomStore.addRoom(roomUrl);
+    const saved=await roomStore.addRoom(roomUrl,addForm.value.autoConnect===true);
+    if(!saved){window.electronApi?.popup.toast(roomStore.error||'房间添加失败');return false}
     
     showAddDialog.value = false;
     resetAddForm();
-    await refreshRooms();
   } catch (error) {
     console.error('添加房间失败:', error);
   }
@@ -736,10 +738,11 @@ const toggleConnection = async (room: Room) => {
       return;
     }
     const res = await window.electronApi?.room.connect(room.id);
-    if (!res?.success) console.warn('connect failed:', res?.error || res);
+    if (!res?.success && (res as any)?.code!=='already_connected') MessagePlugin.warning(res?.error || '弹幕连接失败，请稍后重试');
     await refreshRooms();
   } catch (error) {
     console.error('切换连接状态失败:', error);
+    MessagePlugin.error('暂时无法切换弹幕采集，请刷新房间后重试');
   }
 };
 
@@ -857,8 +860,7 @@ const getRoomMenuOptions = (room: Room) => {
 
 const copyRoomLink = (room: Room) => {
   const url = `https://live.acfun.cn/live/${room.id}`;
-  navigator.clipboard.writeText(url);
-  // TODO: 显示成功提示
+  void navigator.clipboard.writeText(url).then(()=>window.electronApi?.popup.toast('已复制房间链接'),()=>window.electronApi?.popup.toast('复制失败，请手动复制'));
 };
 
 

@@ -36,11 +36,10 @@ export const useHomeStore = defineStore('home', () => {
   async function fetchDocs() {
     loading.value.D = true; error.value.D = null;
     try {
-      // Static docs list as initial implementation; future: HTTP/IPC bridge
       docs.value = [
-        { title: '快速上手', desc: '了解如何使用工具箱进行直播辅助', link: '/system/develop' },
-        { title: 'API 文档', desc: '插件与系统接口说明', link: '/system/develop' },
-        { title: '常见问题', desc: '排查与解决常见问题的指南', link: '/system/develop' },
+        { title: '快速上手', desc: '图解开播四步', link: '/system/develop?section=start' },
+        { title: '常见问题', desc: '看图排查问题', link: '/system/develop?section=faq' },
+        { title: 'API 文档', desc: '插件与系统接口说明', link: '/system/develop?section=interfaces' },
       ];
     } catch (e: any) {
       error.value.D = e?.message || '获取文档列表失败';

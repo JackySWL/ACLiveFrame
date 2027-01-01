@@ -44,7 +44,7 @@ export function registerPlugins({ app, getPluginManager, overlayManager, dataMan
   // GET /api/overlay/:overlayId removed (unused at runtime). Use POST /api/overlay/:overlayId/action or SSE endpoints.
 
   app.all("/plugins/:id/*rest", (req: express.Request, res: express.Response, next: express.NextFunction) => {
-    const pluginId = req.params.id;
+    const pluginId = typeof req.params.id === 'string' ? req.params.id : '';
     const splat = (req.params as any).rest;
     const reqPath = `/${Array.isArray(splat) ? splat.join("/") : splat || ""}`;
     const routes = (pluginRoutes.get(pluginId) || []);

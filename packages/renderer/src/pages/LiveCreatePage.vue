@@ -19,7 +19,7 @@
     <div v-else class="create-content">
       <div class="page-header">
         <h2>创建直播</h2>
-        <p class="subtitle">填写直播信息，开始您的直播之旅</p>
+        <div class="flow-tabs"><button v-for="x in choices" :key="x.id" :aria-pressed="x.id===pilot.flow" :disabled="quickBusy||waitingForObs||startLiveLoading" @click="pilot.flow=x.id">{{x.title}}</button></div>
       </div>
 
       <!-- 单页布局：左侧基本信息，右侧推流设置 -->
@@ -55,7 +55,7 @@
                     filterable
                     clearable
                     aria-label="直播分类选择器"
-                    @change="onCategoryChange"
+
                   />
                 </t-form-item>
               </div>
@@ -94,42 +94,44 @@
 
             <div v-else-if="streamInfo" class="stream-info">
               <div class="stream-fields">
-                <t-form-item label="服务器地址（RTMP）">
-                  <t-input :value="streamInfo.rtmpUrl" readonly>
-                    <template #suffix>
-                      <t-button variant="text" @click="copyStreamUrl">
-                        <t-icon name="copy" />
-                      </t-button>
-                      <t-button variant="text" @click="refreshStreamInfo" :disabled="streamLoading">
-                        <t-icon name="refresh" />
-                      </t-button>
-                    </template>
-                  </t-input>
-                </t-form-item>
-
-                <t-form-item label="串流密钥">
-                  <t-input :value="streamInfo.streamKey || '创建直播后生成'" readonly :type="streamInfo.streamKey ? 'password' : 'text'">
-                    <template #suffix>
-                      <t-button variant="text" @click="copyStreamKey" :disabled="!streamInfo.streamKey">
-                        <t-icon name="copy" />
-                      </t-button>
-                      <t-button variant="text" @click="refreshStreamInfo" :disabled="streamLoading">
-                        <t-icon name="refresh" />
-                      </t-button>
-                    </template>
-                  </t-input>
-                </t-form-item>
+                <div>服务器地址（RTMP）</div>
+                <div class="stream-row">
+                  <t-input :value="streamInfo.rtmpUrl" readonly aria-label="服务器地址" />
+                  <t-button variant="outline" aria-label="复制服务器地址" @click="copyStreamUrl">复制</t-button>
+                  <t-button variant="outline" aria-label="刷新推流信息" @click="refreshStreamInfo" :disabled="streamLoading || quickBusy || waitingForObs || startLiveLoading">刷新</t-button>
+                </div>
+                <div>串流密钥</div>
+                <div class="stream-row">
+                  <t-input :value="streamInfo.streamKey || '创建直播后生成'" readonly :type="streamInfo.streamKey ? 'password' : 'text'" aria-label="串流密钥" />
+                  <t-button variant="outline" aria-label="复制串流密钥" @click="copyStreamKey" :disabled="!streamInfo.streamKey">复制</t-button>
+                  <t-button variant="outline" aria-label="刷新串流密钥" @click="refreshStreamInfo" :disabled="streamLoading || quickBusy || waitingForObs || startLiveLoading">刷新</t-button>
+                </div>
               </div>
 
-              <div class="obs-guide">
-                <h4>OBS设置</h4>
-                <p>按以下步骤配置并开始推流：</p>
+              <div class="quick-caption">手动推流不需要连接 OBS，也不用填服务器密码。</div>
+              <details v-if="pilot.flow!=='manual'" class="obs-guide" data-auto-obs>
+               <summary>高级功能 · 自动配置与一键开播（选填）</summary>
+               <StudioEndpoint compact :disabled="quickBusy||waitingForObs||startLiveLoading" v-slot="{changed}">
+                <StudioObs :stream="streamInfo" :address-changed="changed" :disabled="quickBusy||waitingForObs||startLiveLoading" @synced="beginObsSync" v-slot="{blocked}">
+                 <div class="quick-controls">
+                  <t-button variant="outline" :loading="quickBusy&&!startingObs" :disabled="blocked" @click="quick(false)">自动配置 OBS</t-button>
+                  <t-button theme="success" :loading="quickBusy&&startingObs" :disabled="blocked" @click="quick(true)">一键开播</t-button>
+                 </div>
+                 <div class="quick-caption" role="status" aria-live="polite">
+                  {{quickStage||'自动配置只核对并写入推流信息。一键开播会在确认后推流并公开直播。'}}
+                 </div>
+                 <t-button v-if="quickBusy" size="small" variant="outline" @click="stopQuick">取消后续操作</t-button>
+                </StudioObs>
+               </StudioEndpoint>
+              </details>
+              <details class="obs-guide" :open="pilot.flow==='manual'">
+                <summary>手动推流 · 无需 WebSocket</summary>
                 <ul>
                   <li>设置 → 推流 → 服务选择“自定义”</li>
-                  <li>填写服务器地址与串流密钥后开始推流</li>
-                  <li>回到本页，等待检测状态变为“推流正常”</li>
+                  <li>把上方地址和串流密钥分别粘贴到 OBS，检查画面和声音后再开始推流。</li>
+                  <li>等 A 站收到推流，确认要公开后再点本页下方的开始直播。</li>
                 </ul>
-              </div>
+              </details>
             </div>
 
             <div v-else-if="streamError" class="stream-error">
@@ -144,19 +146,32 @@
 
       <!-- 底部操作按钮 -->
       <div class="bottom-actions">
+        <div v-if="startLiveStatus?.type==='error'" class="start-error" role="alert">
+          <strong>{{ startLiveStatus.message }}</strong>
+          <t-button size="small" variant="text" theme="primary" data-live-help @click="openPilot('help','live')">故障自救</t-button>
+          <div>OBS 可能仍在推流。如不想继续传送画面，请先在 OBS 停止直播，再核对 A 站房间状态。</div>
+        </div>
+        <div v-else-if="streamInfo && !liveId" role="status" class="signal-state">
+          <template v-if="startLiveLoading">已提交开播请求，正在等待 A 站确认</template>
+          <template v-else-if="canStartLive">推流正常 · {{ currentResolution }} · {{ waitingForObs ? '正在自动开播' : '尚未提交开播' }}</template>
+          <template v-else-if="streamStatus==='error'">A 站信号未确认，请检查登录和网络，再点推流地址旁的「刷新」</template>
+          <template v-else-if="transcodeInfo.length">已收到转码信息，等待平台返回有效分辨率</template>
+          <template v-else>等待 A 站收到 OBS 画面</template>
+        </div>
+        <t-button v-if="waitingForObs" variant="outline" @click="stopQuick">取消自动开播</t-button>
         <t-button 
           size="large"
-          :theme="streamStatus === 'streaming' ? 'success' : 'primary'"
+          :theme="startLiveStatus?.type === 'error' ? 'warning' : streamStatus === 'streaming' ? 'success' : 'primary'"
           :loading="startLiveLoading || streamStatus === 'connecting'"
-          :disabled="streamStatus !== 'streaming' || startLiveLoading"
-          @click="startLive"
-          aria-label="开始直播"
+          :disabled="quickBusy || waitingForObs || !canStartLive || startLiveLoading"
+          @click="requestManualStart"
+          :aria-label="startLiveStatus?.type === 'error' && streamStatus === 'streaming' ? '核对后重试' : '开始直播'"
           class="start-live-btn"
         >
           <template v-if="!(startLiveLoading || streamStatus === 'connecting')">
             <t-icon :name="getStreamStatusIcon(streamStatus)" />
           </template>
-          {{ getStreamStatusText(streamStatus) }}
+          {{ startLiveStatus?.type === 'error' && streamStatus === 'streaming' ? '核对后重试' : getStreamStatusText(streamStatus) }}
         </t-button>
       </div>
     </div>
@@ -167,6 +182,12 @@
 </template>
 
 <script setup lang="ts">
+import {streamTarget, signalResolution} from '../utils/streamAddress'
+import {remember,noteLiveFailure} from '../stores/health'
+import {pilot,choices,preferences,openPilot} from '../stores/pilot'
+import {act,ask,state as studioState,obsStarted,obsPassword} from '../stores/studio'
+import StudioEndpoint from '../components/StudioEndpoint.vue'
+import StudioObs from "../components/StudioObs.vue"
 /* eslint-disable vue/no-v-model-argument */
 import { ref, reactive, computed, onMounted, nextTick, watch, onActivated, onDeactivated, onUnmounted } from 'vue';
 import { useRoute } from 'vue-router'
@@ -232,37 +253,24 @@ const basicForm = reactive({
   mode: 'landscape' as 'portrait' | 'landscape'
 });
 
-onActivated(() => {
-  try {
-    if (streamCheckTimer.value) {
-      clearInterval(streamCheckTimer.value);
-      streamCheckTimer.value = null;
-    }
-    startStreamStatusCheck();
-  } catch {}
-});
+onActivated(() => {if (transcodeStreamName.value) void startStreamStatusCheck()})
+onDeactivated(()=>{stopQuick();flushDraft();cancelStreamCheck()})
 
-onDeactivated(() => {
-  try {
-    if (streamCheckTimer.value) {
-      clearInterval(streamCheckTimer.value);
-      streamCheckTimer.value = null;
-    }
-  } catch {}
-});
-
-const DRAFT_KEY = 'LIVE_CREATE_BASIC_FORM_V1';
-let draftTimer: any = null;
+const DRAFT_KEY = 'LIVE_CREATE_BASIC_FORM_V2:'+String(accountStore.userInfo?.userID||'guest');
+let draftTimer:ReturnType<typeof setTimeout>|undefined;
+let draftExtra:Record<string,unknown>={};
 const isRestoringDraft = ref(true);
 
 function loadDraft() {
   try {
     const raw = localStorage.getItem(DRAFT_KEY);
-    console.log('[LiveCreateDraft] loadDraft raw:', raw);
+
     if (!raw) return;
     const data = JSON.parse(raw);
-    console.log('[LiveCreateDraft] loadDraft parsed:', data);
-    if (data && typeof data === 'object') {
+
+    if (data && typeof data === 'object'&&!Array.isArray(data)) {
+      const {title,cover,mode,category,...other}=data;
+      draftExtra=other;
       if (typeof data.title === 'string') basicForm.title = data.title;
       if (Array.isArray(data.category)) {
         basicForm.category = [...data.category] as (string | number)[];
@@ -274,47 +282,29 @@ function loadDraft() {
       if (typeof data.cover === 'string') basicForm.cover = data.cover;
       if (data.mode === 'portrait' || data.mode === 'landscape') basicForm.mode = data.mode;
     }
-    console.log('[LiveCreateDraft] after loadDraft basicForm:', { ...basicForm });
+
   } catch (e) {
     console.warn('[LiveCreateDraft] loadDraft error:', e);
   }
 }
 
-function saveDraft() {
-  if (isRestoringDraft.value) return;
-  if (draftTimer) clearTimeout(draftTimer);
-  draftTimer = setTimeout(() => {
-    console.log('[LiveCreateDraft] saveDraft basicForm.category:', basicForm.category, 'type:', typeof basicForm.category, 'isArray:', Array.isArray(basicForm.category), 'length:', basicForm.category?.length);
-    let existing: any = {};
-    try { existing = JSON.parse(localStorage.getItem(DRAFT_KEY) || '{}'); } catch {}
-    const payload: any = { ...existing };
-    if (basicForm.title && basicForm.title.trim().length > 0) payload.title = basicForm.title;
-    
-    // 始终保存 category，即使是空数组
-    if (Array.isArray(basicForm.category)) {
-      payload.category = [...basicForm.category];
-      console.log('[LiveCreateDraft] saveDraft - including category (array):', basicForm.category);
-    } else if (typeof (basicForm as any).category === 'string' || typeof (basicForm as any).category === 'number') {
-      payload.category = [(basicForm as any).category];
-      console.log('[LiveCreateDraft] saveDraft - including category (scalar):', (basicForm as any).category);
-    } else {
-      payload.category = [];
-      console.log('[LiveCreateDraft] saveDraft - category not set, default []');
-    }
-    
-    if (basicForm.cover && basicForm.cover.trim().length > 0) payload.cover = basicForm.cover;
-    payload.mode = basicForm.mode || existing.mode || 'landscape';
-    try { 
-      localStorage.setItem(DRAFT_KEY, JSON.stringify(payload)); 
-      console.log('[LiveCreateDraft] saveDraft payload:', payload);
-    } catch (e) {
-      console.warn('[LiveCreateDraft] saveDraft error:', e);
-    }
-  }, 300);
+function flushDraft(){
+  if(!draftTimer)return;
+  clearTimeout(draftTimer);
+  draftTimer=undefined;
+  try{
+    const {title,cover,category,mode}=basicForm;
+    const list=Array.isArray(category)?category:(category==null?[]:[category]);
+    localStorage.setItem(DRAFT_KEY,JSON.stringify({...draftExtra,title,cover,category:list,mode}));
+  }catch{MessagePlugin.warning('本地存储空间不足或不可用，直播草稿未保存')}
+}
+function saveDraft(){
+  if(isRestoringDraft.value)return;
+  clearTimeout(draftTimer);
+  draftTimer=setTimeout(flushDraft,300);
 }
 
 function normalizeCategoryDraft() {
-  console.log('[LiveCreateDraft] normalizeCategoryDraft input:', basicForm.category, 'options:', cascaderOptions.value.length);
   
   // 如果当前没有分类且存在可用选项，才设置默认值
   if (!Array.isArray(basicForm.category) || basicForm.category.length === 0) {
@@ -325,7 +315,6 @@ function normalizeCategoryDraft() {
       } else {
         basicForm.category = [first.value];
       }
-      console.log('[LiveCreateDraft] normalizeCategoryDraft set default:', basicForm.category);
     }
     return;
   }
@@ -341,17 +330,14 @@ function normalizeCategoryDraft() {
     } else {
       basicForm.category = [first.value];
     }
-    console.log('[LiveCreateDraft] normalizeCategoryDraft fallback:', basicForm.category);
     return;
   }
   if (sub && category.children && category.children.length > 0) {
     const subOk = category.children.some(s => s.value === sub);
     if (!subOk) {
       basicForm.category = [category.value, category.children[0].value as number];
-      console.log('[LiveCreateDraft] normalizeCategoryDraft sub fallback:', basicForm.category);
     }
   }
-  console.log('[LiveCreateDraft] normalizeCategoryDraft result:', basicForm.category);
 }
 
 const basicRules = {
@@ -376,6 +362,12 @@ const cascaderOptions = ref<CascaderOption[]>([]);
 
  
 
+watch(()=>accountStore.userInfo?.userID,()=>{
+  if(draftTimer)clearTimeout(draftTimer)
+  draftTimer=undefined;isRestoringDraft.value=true
+  basicForm.title='';basicForm.category=[];basicForm.cover='';hasPermission.value=false
+},{flush:'sync'})
+
 // 推流信息
 const streamLoading = ref(false);
 const streamInfo = ref<StreamInfo | null>(null);
@@ -393,61 +385,48 @@ const startLiveStatus = ref<{ type: 'success' | 'error'; message: string } | nul
 const liveId = ref<string>('');
 
 // 计算属性：是否可以开始直播
-const canStartLive = computed(() => {
-  return streamStatus.value === 'streaming';
-});
+const currentResolution = computed(() => signalResolution(transcodeInfo.value))
+const canStartLive = computed(() => !studioState.value?.rehearsal && streamStatus.value === 'streaming' && !!currentResolution.value)
 
 // 图片裁剪（已按 16:9 弹窗裁剪实现）
 
 // 生命周期
 onMounted(async () => {
-  console.log('[LiveCreateDraft] onMounted starting...');
+  const active = () => !disposed && route.path === '/live/create'
   loadDraft();
+  isRestoringDraft.value=false;
   const streamStore = useStreamStore()
   await checkLivePermission();
+  if (!active()) return
   try {
     const liveStore = useLiveStore();
     const base1 = getApiBase();
     if (!liveStore.isLive) {
-      const res1 = await fetch(new URL('/api/acfun/live/stream-status', base1).toString(), { method: 'GET' });
+      const res1 = await fetch(new URL('/api/acfun/live/stream-status', base1).toString(), {method:'GET',signal:AbortSignal.timeout(15000)});
       const statusRes = await res1.json();
-      if (statusRes && statusRes.success && statusRes.data && statusRes.data.liveID) {
-        router.replace(`/live/manage/${statusRes.data.liveID}`);
+      if (!active()) return
+      if (statusRes && statusRes.success && statusRes.data && (statusRes.data.liveID||statusRes.data.liveId)) {
+        router.replace(`/live/manage/${statusRes.data.liveID||statusRes.data.liveId}`);
         return;
       }
     }
   } catch {}
-  if (hasPermission.value) {
+  if (active() && hasPermission.value) {
     await loadCategories();
+    if (!active()) return
     normalizeCategoryDraft();
+    if(pilot.flow!=='manual')basicForm.mode=pilot.flow==='portrait'?'portrait':'landscape'
     await loadStreamInfo();
+    if (!active() || !streamInfo.value) {isRestoringDraft.value=false;return}
     try {
       await (streamStore as any).setStreamInfo({ rtmpUrl: streamInfo.value?.rtmpUrl, streamKey: streamInfo.value?.streamKey, expiresAt: streamInfo.value?.expiresAt })
       await (streamStore as any).syncReadonlyStore()
     } catch {}
   }
   isRestoringDraft.value = false;
-  console.log('[LiveCreateDraft] onMounted completed, isRestoringDraft:', isRestoringDraft.value);
 });
 
-watch(basicForm, (newVal, oldVal) => {
-  console.log('[LiveCreateDraft] basicForm changed:', {
-    old: { category: oldVal?.category, title: oldVal?.title, cover: oldVal?.cover },
-    new: { category: newVal?.category, title: newVal?.title, cover: newVal?.cover }
-  });
-  saveDraft();
-}, { deep: true });
-
-// 专门监听category数组变化
-watch(() => basicForm.category, (newCategory, oldCategory) => {
-  console.log('[LiveCreateDraft] category array changed:', {
-    old: oldCategory,
-    new: newCategory,
-    oldLength: oldCategory?.length,
-    newLength: newCategory?.length,
-    isSameRef: oldCategory === newCategory
-  });
-}, { deep: true });
+watch(basicForm,saveDraft,{deep:true,flush:'sync'});
 
 // 权限检测
 async function checkLivePermission() {
@@ -455,7 +434,7 @@ async function checkLivePermission() {
     permissionLoading.value = true;
     
     const base = getApiBase();
-    const res = await fetch(new URL('/api/acfun/live/permission', base).toString(), { method: 'GET' });
+    const res = await fetch(new URL('/api/acfun/live/permission', base).toString(), {method:'GET',signal:AbortSignal.timeout(15000)});
     const result = await res.json();
     hasPermission.value = result.success && result.data?.liveAuth;
     
@@ -546,147 +525,137 @@ function getCategoryNames() {
 // openCropFromFile 已实现于裁剪流程
 
 // 获取推流信息（仅获取服务器地址与当前状态，不创建直播）
+let disposed = false
+let pollRevision = 0
+let streamRevision = 0
+function cancelStreamCheck() {
+  ++pollRevision
+  ++streamRevision
+  cancelAutoStart()
+  streamLoading.value=false
+  streamStatus.value='waiting'
+  transcodeInfo.value=[]
+  if (streamCheckTimer.value) clearInterval(streamCheckTimer.value)
+  streamCheckTimer.value=null
+}
+watch(()=>accountStore.userInfo?.userID,()=>{
+  cancelStreamCheck()
+  streamInfo.value=null
+  transcodeStreamName.value=''
+  startLiveStatus.value=null
+  liveId.value=''
+},{flush:'sync'})
 async function getStreamInfo() {
+  cancelStreamCheck()
+  const ticket=streamRevision
+  streamInfo.value=null
+  transcodeStreamName.value=''
   try {
     streamLoading.value = true;
     streamError.value = null;
     
-    // 获取推流设置（服务器地址等）
-    {
-      const base = getApiBase();
-      const url = new URL('/api/acfun/live/stream-settings', base);
-      console.log('[LiveCreate][REQ]', 'GET', url.toString());
-    }
-    const resSettings = await fetch(new URL('/api/acfun/live/stream-settings', getApiBase()).toString(), { method: 'GET' });
+    const resSettings = await fetch(new URL('/api/acfun/live/stream-settings', getApiBase()).toString(), {method:'GET',signal:AbortSignal.timeout(15000)});
     const settingsResult = await resSettings.json();
+    if (ticket !== streamRevision) return
     if (!settingsResult.success || !settingsResult.data) {
       throw new Error(settingsResult.error || '获取推流设置失败');
     }
-    console.log('[LiveCreate][RESP] stream-settings:', JSON.stringify(settingsResult, null, 2));
     
-    const pushList = settingsResult.data.streamPushAddress || [];
-    const firstPush = Array.isArray(pushList) && pushList.length > 0 ? pushList[0] : '';
-    console.log('[LiveCreate] firstPush raw:', firstPush);
-    
-    const splitPush = splitRtmpUrlAndKey(firstPush);
-    console.log('[LiveCreate] splitPush result:', splitPush);
-    
-    let rtmpUrl = formatRtmpServer(splitPush.server || firstPush) || 'rtmp://live.acfun.cn/live';
-    let streamKey = splitPush.key || settingsResult.data.streamName || '';
-    const nameCandidate = (settingsResult.data.streamName || '') || ((splitPush.key || '').split('?')[0]);
-    transcodeStreamName.value = nameCandidate || '';
-    console.log('[LiveCreate] pushList:', pushList, 'firstPush:', firstPush, 'rtmpUrl:', rtmpUrl, 'streamKey:', streamKey);
-
-    // 若可获取用户的 liveId，则尝试拉取正式的 stream-url（包含签名参数），无需开播
-    try {
-      const userId = accountStore?.userInfo?.userID;
-      if (userId) {
-        const urlInfo = new URL('/api/acfun/live/user-info', getApiBase());
-        urlInfo.searchParams.set('userID', String(userId));
-        const resInfo = await fetch(urlInfo.toString(), { method: 'GET' });
-        const info = await resInfo.json();
-        console.log('[LiveCreate][RESP] user-info:', info);
-        if (info.success && info.data?.liveID) {
-          const urlStream = new URL('/api/acfun/live/stream-url', getApiBase());
-          urlStream.searchParams.set('liveId', String(info.data.liveID));
-          const resStream = await fetch(urlStream.toString(), { method: 'GET' });
-          const urlRes = await resStream.json();
-          console.log('[LiveCreate][RESP] stream-url by liveId:', JSON.stringify(urlRes, null, 2));
-          if (urlRes.success && urlRes.data?.rtmpUrl) {
-            const split = splitRtmpUrlAndKey(urlRes.data.rtmpUrl);
-            console.log('[LiveCreate][PARSE] split from stream-url:', split);
-            console.log('[LiveCreate] Before update - rtmpUrl:', rtmpUrl, 'streamKey:', streamKey);
-            rtmpUrl = split.server || rtmpUrl;
-            streamKey = split.key || streamKey;
-            console.log('[LiveCreate] After update - rtmpUrl:', rtmpUrl, 'streamKey:', streamKey);
-          }
-        }
+    let target = streamTarget(settingsResult.data)
+    // A second config call can rotate the OBS key. Only use a complete fallback
+    // if this reply contained no usable server/key pair, never mix two replies.
+    if (!target && accountStore.userInfo?.userID) {
+      const infoUrl = new URL('/api/acfun/live/user-info', getApiBase())
+      infoUrl.searchParams.set('userID', String(accountStore.userInfo.userID))
+      const info = await fetch(infoUrl.toString(), {signal:AbortSignal.timeout(15000)}).then(r => r.json())
+      if (ticket !== streamRevision) return
+      const current = info?.data?.liveID || info?.data?.liveId
+      if (info?.success && current) {
+        const url = new URL('/api/acfun/live/stream-url', getApiBase())
+        url.searchParams.set('liveId', String(current))
+        const reply = await fetch(url.toString(), {signal:AbortSignal.timeout(15000)}).then(r => r.json())
+        if (ticket !== streamRevision) return
+        if (reply?.success) target = streamTarget(reply.data)
       }
-    } catch {}
-    
-  streamInfo.value = {
-      rtmpUrl,
-      streamKey,
+    }
+    if (!target) throw new Error('未获取到完整的推流地址和密钥，请重新获取')
+    transcodeStreamName.value = target.streamName
+    streamInfo.value = {
+      rtmpUrl: formatRtmpServer(target.server),
+      streamKey: target.key,
       expiresAt: Date.now() + 3600000
-    };
-    console.log('[LiveCreate][FINAL] streamInfo:', streamInfo.value);
-    
+    }
     startStreamStatusCheck();
   } catch (error) {
-    console.error('获取推流地址失败:', error);
+    if (ticket !== streamRevision) return
     streamError.value = {
       type: 'error',
       message: error instanceof Error ? error.message : '获取推流地址失败，请检查网络连接或稍后重试'
     };
   } finally {
-    streamLoading.value = false;
+    if (ticket === streamRevision) streamLoading.value = false;
   }
+}
+
+// A failed platform probe says nothing about the local OBS output.
+function platformCheckFailed(){
+  const pending = waitingForObs.value || automatic
+  cancelAutoStart()
+  automatic = false
+  streamStatus.value = 'error'
+  if(pending)quickStage.value='A 站信号未确认，已取消自动开播。OBS 可能仍在推流，请到 OBS 核对。'
 }
 
 // 推流状态检测
 async function startStreamStatusCheck() {
-  // 清除之前的定时器
-  if (streamCheckTimer.value) {
-    clearInterval(streamCheckTimer.value);
-  }
-  
-  // 检查登录态
+  const ticket = ++pollRevision
+  const name = transcodeStreamName.value
+  const current = () => !disposed && route.path==='/live/create' && ticket === pollRevision && name === transcodeStreamName.value
+  if (streamCheckTimer.value) clearInterval(streamCheckTimer.value)
+  streamCheckTimer.value = null
+  streamStatus.value = 'waiting'
+  transcodeInfo.value = []
+  if (!name) return
   try {
-    const base = getApiBase();
-    const res = await fetch(new URL('/api/acfun/auth/status', base).toString(), { method: 'GET' });
-    const auth = await res.json();
+    const response = await fetch(new URL('/api/acfun/auth/status', getApiBase()).toString(),{signal:AbortSignal.timeout(9000)})
+    const auth = await response.json()
+    if (!current()) return
     if (!auth.success || !auth.data?.authenticated) {
-      console.log('[LiveCreate][STATUS] Not authenticated, skip status polling');
-      streamStatus.value = 'waiting';
-      return;
+      platformCheckFailed()
+      return
     }
-  } catch (e) {
-    console.warn('[LiveCreate][STATUS] Auth status check failed:', e);
+  } catch {
+    if (current()) platformCheckFailed()
+    return
   }
-  if (!transcodeStreamName.value) {
-    streamStatus.value = 'waiting';
-    return;
-  }
-  
-  // 开始轮询检测
+  let pending = false
   streamCheckTimer.value = setInterval(async () => {
+    if (!current() || pending || startLiveLoading.value) return
+    pending = true
     try {
-      const base = getApiBase();
-      const url = new URL('/api/acfun/live/transcode-info', base);
-      url.searchParams.set('streamName', String(transcodeStreamName.value));
-      const res = await fetch(url.toString(), { method: 'GET' });
-      const result = await res.json();
-      if (result.success && Array.isArray(result.data)) {
-        const list = result.data as TranscodeInfo[];
-        if (list.length > 0) {
-          transcodeInfo.value = list;
-          streamStatus.value = 'streaming';
-          console.log('[LiveCreate][STATUS] streaming, canStartLive=', canStartLive.value);
-        } else {
-          streamStatus.value = 'connecting';
-          transcodeInfo.value = [];
-          console.log('[LiveCreate][STATUS] connecting, canStartLive=', canStartLive.value);
-        }
-      } else {
-        streamStatus.value = 'connecting';
-        transcodeInfo.value = [];
-        console.log('[LiveCreate][STATUS] error/empty, canStartLive=', canStartLive.value, 'error=', result.error);
-        
-        if (result.error?.includes('token') || result.error?.includes('认证') || result.error?.includes('cookies')) {
-          if (streamCheckTimer.value) {
-            clearInterval(streamCheckTimer.value);
-            streamCheckTimer.value = null;
-          }
-        }
+      const url = new URL('/api/acfun/live/transcode-info', getApiBase())
+      url.searchParams.set('streamName', name)
+      const res = await fetch(url.toString(), {signal:AbortSignal.timeout(9000)})
+      const result = await res.json()
+      if (!current() || startLiveLoading.value) return
+      const list = result.success && Array.isArray(result.data) ? result.data : []
+      transcodeInfo.value = list
+      streamStatus.value = signalResolution(list) ? 'streaming' : 'connecting'
+      if (!result.success && /token|认证|登录|cookies/i.test(String(result.error))) {
+        platformCheckFailed()
+        ++pollRevision
+        if (streamCheckTimer.value) clearInterval(streamCheckTimer.value)
+        streamCheckTimer.value = null
       }
-    } catch (error) {
-      console.warn('[LiveCreate][STATUS] Transcode check failed:', error);
-      console.log('[LiveCreate][STATUS] exception, canStartLive=', canStartLive.value);
-    }
-  }, 5000); // 5秒检测一次
+    } catch {
+      if (current() && !startLiveLoading.value) {
+        transcodeInfo.value = []
+        streamStatus.value = 'connecting'
+      }
+    } finally {pending = false}
+  }, 5000)
 }
 
-// 获取推流信息（页面加载时自动获取）
 async function loadStreamInfo() {
   try {
     nextStepLoading.value = true;
@@ -702,32 +671,6 @@ async function loadStreamInfo() {
 
  
 
-// 路由兜底：当进入 /live/create 时强制重启检测；离开时清理定时器
-watch(() => route.fullPath, async (fp) => {
-  try {
-    if (fp && fp.startsWith('/live/create')) {
-      if (streamCheckTimer.value) { clearInterval(streamCheckTimer.value); streamCheckTimer.value = null; }
-      try {
-        const liveStore = useLiveStore();
-        if (!liveStore.isLive) {
-          const resStatus = await fetch(new URL('/api/acfun/live/stream-status', getApiBase()).toString(), { method: 'GET' });
-          const statusRes = await resStatus.json();
-          if (statusRes && statusRes.success && statusRes.data && statusRes.data.liveID) {
-            router.replace(`/live/manage/${statusRes.data.liveID}`);
-            return;
-          }
-        }
-      } catch {}
-      streamStatus.value = 'connecting';
-      await getStreamInfo();
-    } else {
-      if (streamCheckTimer.value) { clearInterval(streamCheckTimer.value); streamCheckTimer.value = null; }
-    }
-  } catch (e) {
-    console.warn('[LiveCreate] route watch restart error:', e);
-  }
-});
-
 function goBack() {
   router.back();
 }
@@ -735,23 +678,15 @@ function goBack() {
  
 
 // 复制推流地址
-function copyStreamUrl() {
-  if (streamInfo.value) {
-    navigator.clipboard.writeText(streamInfo.value.rtmpUrl);
-    MessagePlugin.success('服务器地址已复制');
-  }
+async function copyField(value:string|undefined,label:string){
+  if(!value){MessagePlugin.warning('请先刷新推流信息');return}
+  try{
+    await navigator.clipboard.writeText(value);
+    MessagePlugin.success(label+'已复制');
+  }catch{MessagePlugin.error('复制失败，请检查剪贴板权限')}
 }
-
-function copyStreamKey() {
-  if (streamInfo.value) {
-    if (streamInfo.value.streamKey) {
-      navigator.clipboard.writeText(streamInfo.value.streamKey);
-      MessagePlugin.success('串流密钥已复制');
-    } else {
-      MessagePlugin.warning('请先在“开始直播”步骤创建直播以生成密钥');
-    }
-  }
-}
+function copyStreamUrl(){return copyField(streamInfo.value?.rtmpUrl,'服务器地址')}
+function copyStreamKey(){return copyField(streamInfo.value?.streamKey,'串流密钥')}
 
 // 格式化过期时间
 function formatExpiry(timestamp: number) {
@@ -795,7 +730,7 @@ function getStreamStatusText(status: string) {
     case 'waiting': return '等待推流';
     case 'connecting': return '检测推流中...';
     case 'streaming': return '开始直播';
-    case 'error': return '推流失败';
+    case 'error': return '信号未确认';
     default: return '未知状态';
   }
 }
@@ -806,7 +741,7 @@ function getStreamStatusDesc(status: string) {
     case 'waiting': return '请在 OBS 中开始推流';
     case 'connecting': return '正在检测推流状态...';
     case 'streaming': return '推流正常，可以开始直播';
-    case 'error': return '推流出现异常，请检查设置';
+    case 'error': return '暂时无法确认 A 站信号，请检查登录和网络';
     default: return '';
   }
 }
@@ -817,17 +752,135 @@ function retryGetStreamInfo() {
   getStreamInfo();
 }
 
-// 打开 OBS 指南
-function openObsGuide() {
-  // TODO: 打开 OBS 设置指南页面或弹窗
-  MessagePlugin.info('OBS 设置指南功能开发中');
+const waitingForObs=ref(false)
+let syncExpires=0
+let syncTimer:ReturnType<typeof setTimeout>|undefined
+function cancelAutoStart(){
+  clearTimeout(syncTimer)
+  syncTimer=undefined
+  waitingForObs.value=false
+  syncExpires=0
+}
+const quickBusy=ref(false),startingObs=ref(false)
+const quickStage=ref('')
+let quickSerial=0
+let quickId=''
+let automatic=false
+function stopQuick(){
+ quickSerial++
+ if(quickId)void act('cancelQuick',{id:quickId})
+ quickId=''
+ if(!quickBusy.value&&!automatic&&!waitingForObs.value)quickStage.value=''
+ if(quickBusy.value||automatic||waitingForObs.value)quickStage.value=quickBusy.value&&!startingObs.value?'已取消后续配置，请在 OBS 核对当前设置。未启动推流。':'自动开播已取消。请检查 OBS，已开始的推流不会自动停止。'
+ automatic=false
+ cancelAutoStart()
+}
+watch(()=>pilot.flow,(flow)=>{
+ stopQuick()
+ if(flow!=='manual')basicForm.mode=flow==='portrait'?'portrait':'landscape'
+},{flush:'sync'})
+// Studio polling replaces the snapshot. Compare actual inputs, not a new array on every poll.
+watch([()=>basicForm.title,()=>basicForm.cover,()=>basicForm.mode,()=>JSON.stringify(basicForm.category),
+ ()=>streamInfo.value,()=>streamInfo.value?.rtmpUrl,()=>streamInfo.value?.streamKey,()=>streamInfo.value?.expiresAt,
+ ()=>studioState.value?.epoch,()=>studioState.value?.version,()=>studioState.value?.owner,
+ ()=>studioState.value?.config?.obsUrl,obsPassword],stopQuick,{flush:'sync'})
+function quickError(start:boolean){
+ const s=streamInfo.value
+ if(!accountStore.userInfo?.userID||String(accountStore.userInfo.userID)!==String(studioState.value?.owner)||!hasPermission.value)return '请先确认主播账号和开播权限'
+ if(!s?.streamKey||!s.rtmpUrl||!transcodeStreamName.value||!s.expiresAt||s.expiresAt<=Date.now()+95000)return '请刷新推流信息'
+ if(liveId.value||startLiveLoading.value||streamLoading.value||waitingForObs.value||streamStatus.value==='streaming')return '请先确认平台和已有推流状态'
+ if(streamStatus.value==='error')return '请先确认 A 站登录和网络，再刷新推流信息'
+ if(!start)return ''
+ if(!basicForm.title.trim())return '请先填写标题'
+ if(!/^data:image\/jpeg/i.test(basicForm.cover))return '请先选择 JPG 封面'
+ const [cat,sub]=basicForm.category
+ const found=cascaderOptions.value.find(x=>String(x.value)===String(cat))
+ if(!cat||!found||(found.children?.length&&!found.children.some(x=>String(x.value)===String(sub))))return '请重新选择有效分类'
+ return ''
+}
+function quick(start:boolean){
+ if(studioState.value?.rehearsal){MessagePlugin.warning('请先结束模拟，再控制 OBS');return}
+ if(quickBusy.value||pilot.flow==='manual')return
+ const error=quickError(start)
+ if(error){MessagePlugin.warning(error);return}
+ const s=streamInfo.value!
+ const ticket=++quickSerial
+ const current=()=>ticket===quickSerial&&!disposed&&route.path==='/live/create'&&streamInfo.value===s
+ const prompt=start?'以账号 '+studioState.value.owner+' 公开直播「'+basicForm.title.trim()+'」？将核对 OBS 推流设置，不一致时更新。随后开始推流，检测到新信号后自动开播。请先确认画面和声音。':'核对本机 OBS，配置不同时会替换推流服务器和密钥并回读。不会启动推流或开播。'
+ ask(prompt,async()=>{
+   if(!current()||quickBusy.value)return
+   const e=quickError(start)
+   if(e){MessagePlugin.warning(e);return}
+   startingObs.value=start
+   quickBusy.value=true
+   quickId=crypto.randomUUID()
+   const password=obsPassword.value
+   quickStage.value='正在检查本机 OBS…'
+   try{
+     const check=await act('obs',{cmd:'check',password,detail:true,report:true})
+     if(!current())return
+     if(check?.active===true||check==='OBS 正在推流'){quickStage.value='OBS 已在推流或重连，原设置未改动。';return}
+     if(check!=='连接成功，OBS 空闲'&&!(check?.ok===true&&check.active===false)){
+       quickStage.value=check?.detail||'无法确认本机 OBS 是否空闲，请先测试连接。'
+       return
+     }
+     if(quickError(start)){quickStage.value='开播条件已变化，请重新核对。';return}
+     quickStage.value='正在核对 OBS 设置，仅在不一致时写入…'
+     const result=await act('obs',{cmd:start?'start':'setup',password,url:s.rtmpUrl,key:s.streamKey,automatic:true,report:true,id:quickId,expires:s.expiresAt})
+     if(!current())return
+     if(result?.ok===false){quickStage.value=result.detail||'操作未确认，请先核对 OBS。';return}
+     if(start?result!=='OBS 已开始推流':result?.ok!==true){quickStage.value='操作未确认，请先检查 OBS 实际状态，避免重复启动。';return}
+     if(!start){
+       quickStage.value=(result.unchanged?'OBS 已与本场一致，跳过重复写入。':'已写入 OBS，服务器与密钥均已核对。')+'尚未推流。请先确认画面和麦克风，再到 OBS 手动开始推流。'
+       return
+     }
+     obsStarted.value=true
+     automatic=true
+     quickStage.value='已开始推流，等待平台确认新信号，最长 90 秒。'
+     // Discard old platform probes, including an in-flight reply from before StartStream.
+     void startStreamStatusCheck()
+     beginObsSync()
+   }finally{quickBusy.value=false;quickId=''}
+ })
 }
 
+function beginObsSync(){
+  if (route.path!=='/live/create'||streamLoading.value||startLiveLoading.value||!transcodeStreamName.value) return
+  if(streamStatus.value==='streaming'){void startLive();return}
+  cancelAutoStart()
+  syncExpires=Date.now()+90000
+  waitingForObs.value=true
+  const deadline=syncExpires
+  syncTimer=setTimeout(()=>{if(waitingForObs.value&&syncExpires===deadline){stopQuick();remember('live','timeout','warn');MessagePlugin.warning('等待超时，已取消公开开播。请检查 OBS 是否仍在推流。')}},90000)
+  MessagePlugin.info('等待推流就绪，将在 90 秒内自动开播')
+}
+watch(streamStatus,(value)=>{
+  if(value!=='streaming'||!waitingForObs.value)return
+  waitingForObs.value=false
+  if(Date.now()<syncExpires&&!startLiveLoading.value&&route.path==='/live/create')void startLive()
+})
+function requestManualStart() {
+  if (quickBusy.value || waitingForObs.value || startLiveLoading.value || streamLoading.value ||
+      streamStatus.value !== 'streaming' || !signalResolution(transcodeInfo.value)) return
+  if (startLiveStatus.value?.type !== 'error') return startLive()
+  const ticket = streamRevision, serial = quickSerial, failure = startLiveStatus.value
+  ask('请先在 A 站核对自己的直播间。如果已经开播，请取消并前往房间管理。确认尚未开播，且要再次公开直播吗？', () => {
+    if (ticket !== streamRevision || serial !== quickSerial || failure !== startLiveStatus.value ||
+        waitingForObs.value || quickBusy.value || liveId.value) return
+    return startLive()
+  })
+}
 // 开始直播
 async function startLive() {
+  if(studioState.value?.rehearsal){MessagePlugin.warning('请先结束模拟，再开始直播');return}
+  if(automatic){quickStage.value='平台已检测到推流，正在提交开播请求。';automatic=false}
+  cancelAutoStart()
+  if(disposed||route.path!=='/live/create'||!accountStore.userInfo?.userID||!hasPermission.value)return
+  if (liveId.value || startLiveLoading.value || streamStatus.value !== 'streaming' || !signalResolution(transcodeInfo.value) || streamLoading.value || !transcodeStreamName.value) return
+  const ticket=streamRevision
   try {
     // 验证表单
-    if (!basicForm.title) {
+    if (!basicForm.title.trim()) {
       MessagePlugin.error('请输入直播标题');
       return;
     }
@@ -845,100 +898,71 @@ async function startLive() {
     
     let categoryID = basicForm.category?.[0] || 0;
     let subCategoryID = basicForm.category?.[1] || 0;
-    if ((!categoryID || !subCategoryID) && cascaderOptions.value.length > 0) {
-      const firstCategory = cascaderOptions.value[0];
-      if (firstCategory.children && firstCategory.children.length) {
-        categoryID = firstCategory.value as number;
-        subCategoryID = firstCategory.children[0].value as number;
-        basicForm.category = [categoryID, subCategoryID];
-      }
+    const category=cascaderOptions.value.find(x=>String(x.value)===String(categoryID));
+    if(!categoryID||(cascaderOptions.value.length&&!category)||
+       (category?.children?.length&&!category.children.some(x=>String(x.value)===String(subCategoryID)))){
+      MessagePlugin.error('直播分类已变化，请重新选择分类');
+      return;
     }
-    
-    console.log('[LiveCreate][START] Creating live stream...');
-    console.log('[LiveCreate][START] Form data:', {
-      title: basicForm.title,
-      coverLength: basicForm.cover.length,
-      coverType: typeof basicForm.cover,
-      categoryID,
-      subCategoryID
-    });
-
+    const submittedTitle=basicForm.title.trim();
     const coverToSend = basicForm.cover || '';
     if (coverToSend && !/^data:image\/jpeg/i.test(coverToSend)) {
       MessagePlugin.error('封面仅支持 JPG 格式')
       startLiveLoading.value = false
       return
     }
-    console.log('[LiveCreate][START] coverToSend length:', coverToSend.length);
-    const streamName = transcodeStreamName.value || ((streamInfo.value?.streamKey || '').split('?')[0]) || `live-${Date.now()}`;
-    console.log('[LiveCreate][START] Request params:', JSON.stringify({
-      title: basicForm.title,
-      streamName,
-      portrait: basicForm.mode === 'portrait',
-      categoryID,
-      subCategoryID
-    }));
+    const streamName = transcodeStreamName.value;
+
     
     const result = await fetch(`${getApiBase()}/api/acfun/live/start`, {
       method: 'POST',
+      signal: AbortSignal.timeout(27000),
       headers: {
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        title: basicForm.title,
+        title: submittedTitle,
         coverFile: coverToSend,
         streamName,
         portrait: basicForm.mode === 'portrait',
         categoryID,
         subCategoryID
       })
-    }).then(res => res.json());
+    }).then(res => res.json()).catch(() => {
+      throw new Error('开播请求未收到有效回执，请先核对平台直播状态')
+    });
     
-    console.log('[LiveCreate][START] Start result:', JSON.stringify(result, null, 2));
+
     
+    if (ticket !== streamRevision) return
     if (result.success && result.data) {
+      if(!String(result.data.liveID||result.data.liveId||'').trim()){
+        cancelAutoStart();
+        streamStatus.value='error';
+        ++pollRevision;
+        if(streamCheckTimer.value)clearInterval(streamCheckTimer.value);
+        streamCheckTimer.value=null;
+        throw Error('未返回直播场次，请先核对开播状态，避免重复提交');
+      }
+      ++pollRevision;
+      if(streamCheckTimer.value)clearInterval(streamCheckTimer.value);
+      streamCheckTimer.value=null;
+      streamStatus.value='waiting';
       try {
         const liveStore = useLiveStore();
         const startedId = result.data.liveID || result.data.liveId;
         if (startedId) {
-          liveStore.setLiveStarted(String(startedId), { title: basicForm.title, cover: basicForm.cover });
+          liveStore.setLiveStarted(String(startedId), result.data.recovered ? undefined : { title: submittedTitle, cover: coverToSend });
         }
       } catch {}
       liveId.value = result.data.liveID || result.data.liveId;
-      startLiveStatus.value = { type: 'success', message: '直播创建成功！' };
-      try {
-        {
-          const base = getApiBase();
-          const url = new URL('/api/acfun/live/stream-url', base);
-          url.searchParams.set('liveId', liveId.value);
-          console.log('[LiveCreate][REQ]', 'GET', url.toString());
-        }
-        const urlAfter = new URL('/api/acfun/live/stream-url', getApiBase());
-        urlAfter.searchParams.set('liveId', String(liveId.value));
-        const resAfter = await fetch(urlAfter.toString(), { method: 'GET' });
-        const streamResult = await resAfter.json();
-        console.log('[LiveCreate][RESP] stream-url after start:', JSON.stringify(streamResult, null, 2));
-        if (streamResult.success && streamResult.data?.rtmpUrl) {
-          const split = splitRtmpUrlAndKey(streamResult.data.rtmpUrl);
-          console.log('[LiveCreate][PARSE] split after start:', split);
-          console.log('[LiveCreate] Before update - streamInfo:', streamInfo.value);
-          streamInfo.value = {
-            rtmpUrl: split.server || streamInfo.value?.rtmpUrl || 'rtmp://live.acfun.cn/live',
-            streamKey: split.key || streamResult.data.streamKey,
-            expiresAt: Date.now() + 3600000
-          };
-          console.log('[LiveCreate] After update - streamInfo:', streamInfo.value);
-        }
-      } catch (error) {
-        console.error('[LiveCreate][START] Error getting stream URL after start:', error);
-      }
-      
-      // 停止状态检测
-      if (streamCheckTimer.value) {
-        clearInterval(streamCheckTimer.value);
-        streamCheckTimer.value = null;
-      }
-  if (liveId.value) {
+      remember('live','ok')
+      quickStage.value=result.data.recovered ? '已核对本场直播正在进行，无需再次开播' : '直播已创建'
+      void act('recovery',{op:'mark',ui:preferences()})
+      startLiveStatus.value = { type: 'success', message: quickStage.value };
+      // The confirmed session is already using this key. Do not request a
+      // second OBS configuration while moving to the management page.
+      if (liveId.value) {
         try {
           const roomStore = useRoomStore();
           const uid = accountStore?.userInfo?.userID;
@@ -946,20 +970,24 @@ async function startLive() {
             const roomUrl = `https://live.acfun.cn/live/${uid}`;
             const existed = roomStore.getRoomById(String(uid));
             if (!existed) {
-              await roomStore.addRoom(roomUrl);
+              await roomStore.addRoom(roomUrl,true);
             }
-            await roomStore.updateRoomSettings(String(uid), { autoConnect: true, priority: 0 } as any);
+            if(ticket!==streamRevision)return;
+            await roomStore.collectStartedRoom(String(uid),String(liveId.value));
+            if(ticket!==streamRevision)return;
             try { await roomStore.setPriority(String(uid), 0); } catch {}
           }
         } catch {}
-        router.replace(`/live/manage/${liveId.value}`);
+        if(ticket===streamRevision&&route.path==='/live/create')router.replace('/live/manage/'+liveId.value);
       }
     } else {
       throw new Error(result.error || '创建直播失败');
     }
     
   } catch (error) {
-    console.error('开始直播失败:', error);
+    if(ticket!==streamRevision)return;
+    quickStage.value=''
+    noteLiveFailure(error)
     startLiveStatus.value = {
       type: 'error',
       message: error instanceof Error ? error.message : '创建直播失败，请检查网络连接或稍后重试'
@@ -999,38 +1027,6 @@ function formatRtmpServer(addr: string) {
   return url;
 }
 
-function splitRtmpUrlAndKey(full: string): { server: string; key: string } {
-  if (!full) return { server: '', key: '' };
-  let url = full.trim();
-  console.log('[LiveCreate][splitRtmpUrlAndKey] input:', url);
-  
-  // normalize scheme
-  if (!/^rtmps?:\/\//i.test(url)) url = `rtmp://${url}`;
-  console.log('[LiveCreate][splitRtmpUrlAndKey] after normalize:', url);
-  
-  // separate query
-  const [path, query] = url.split('?');
-  console.log('[LiveCreate][splitRtmpUrlAndKey] path:', path, 'query:', query);
-  
-  // remove scheme
-  const noScheme = path.replace(/^rtmps?:\/\//i, '');
-  console.log('[LiveCreate][splitRtmpUrlAndKey] noScheme:', noScheme);
-  
-  // split by '/'
-  const parts = noScheme.split('/');
-  console.log('[LiveCreate][splitRtmpUrlAndKey] parts:', parts);
-  
-  if (parts.length <= 1) return { server: url, key: '' };
-  
-  // server: scheme + host + app path (excluding last segment)
-  const server = `${path.match(/^rtmps?:\/\//i)?.[0] || 'rtmp://'}${parts.slice(0, -1).join('/')}`;
-  const last = parts[parts.length - 1];
-  const key = query ? `${last}?${query}` : last;
-  
-  console.log('[LiveCreate][splitRtmpUrlAndKey] result:', { server, key });
-  return { server, key };
-}
-
 function getModeText(mode: string) {
   switch (mode) {
     case 'portrait': return '竖屏直播';
@@ -1040,26 +1036,16 @@ function getModeText(mode: string) {
 }
 
 // 清理定时器
-onUnmounted(() => {
-  try {
-    if (streamCheckTimer.value) {
-      clearInterval(streamCheckTimer.value);
-      streamCheckTimer.value = null;
-    }
-  } catch {}
-});
-// 事件处理：分类改变
-function onCategoryChange(value: any, context: any) {
-  console.log('[LiveCreateDraft] cascader change:', { value, context, current: basicForm.category });
-}
-
+onUnmounted(()=>{stopQuick();disposed=true;flushDraft();cancelStreamCheck()})
 // 刷新推流信息
 async function refreshStreamInfo() {
-  try {
-    const streamStore = useStreamStore();
-    await (streamStore as any).refresh(true);
-    streamInfo.value = { rtmpUrl: (streamStore as any).rtmpUrl, streamKey: (streamStore as any).streamKey, expiresAt: Number((streamStore as any).expiresAt || Date.now() + 3600000) } as any;
-  } catch {}
+  if (streamLoading.value || startLiveLoading.value || quickBusy.value) return
+  await getStreamInfo()
+  if (streamInfo.value) {
+    const store=useStreamStore()
+    await store.setStreamInfo({...streamInfo.value})
+    await store.syncReadonlyStore()
+  }
 }
 </script>
 
@@ -1099,8 +1085,15 @@ async function refreshStreamInfo() {
   overflow: hidden;
 }
 
-.page-header {
-  padding: 20px 24px;
+.quick-controls,.flow-tabs,.page-header{display:flex;align-items:center;gap:8px}
+.quick-controls{flex-wrap:wrap;margin:4px 0}
+.quick-caption{font-size:13px;line-height:1.65;color:var(--td-text-color-secondary)}
+.obs-guide summary{cursor:pointer;color:var(--td-brand-color)}
+.stream-card :deep(.obs-endpoint){margin-top:14px;padding-top:12px;border-top:1px solid var(--td-border-level-1-color)}
+.flow-tabs button{cursor:pointer;background:var(--td-bg-color-container);border:1px solid var(--td-border-level-1-color);border-radius:5px;padding:6px 10px;color:var(--td-text-color-primary)}
+.flow-tabs button[aria-pressed=true]{color:var(--td-brand-color);background:var(--td-brand-color-light);border-color:var(--td-brand-color)}
+.page-header {justify-content:space-between;
+  padding: 12px 18px;
   border-bottom: 1px solid var(--td-border-level-1-color);
   flex-shrink: 0;
 }
@@ -1133,6 +1126,8 @@ async function refreshStreamInfo() {
 
 .right-panel {
   width: 400px;
+  min-height: 0;
+  overflow-y: auto;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -1151,11 +1146,32 @@ async function refreshStreamInfo() {
 
 .bottom-actions {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
   justify-content: center;
   padding: 16px 24px;
   border-top: 1px solid var(--td-border-level-1-color);
   flex-shrink: 0;
   background-color: var(--td-bg-color-container);
+}
+
+.signal-state {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--td-text-color-secondary);
+  overflow-wrap: anywhere;
+}
+.start-error {
+  flex: 1 1 360px;
+  max-width: 760px;
+  min-width: 0;
+  padding: 10px 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  color: var(--td-error-color-active);
+  background: var(--td-error-color-1);
+  border-radius: 6px;
 }
 
 .start-live-btn {
@@ -1228,6 +1244,8 @@ async function refreshStreamInfo() {
   gap: 4px;
 }
 
+.stream-card { flex-shrink: 0; }
+
 .stream-card,
  .status-card,
  .preview-card {
@@ -1251,18 +1269,16 @@ async function refreshStreamInfo() {
 }
 
 .stream-fields {
-  margin-top: 6px;
+  display: grid;
+  gap: 6px;
+  margin-bottom: 14px;
 }
-
-.stream-fields :deep(.t-form-item) {
-  margin-bottom: 6px;
+.stream-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 6px;
 }
-
-.stream-fields :deep(.t-form-item__label) {
-  padding-bottom: 2px;
-  font-size: 11px;
-}
-
+.stream-row :deep(.t-input__wrap) { min-width: 0; }
 .obs-guide {
    margin-top: 8px;
    padding: 6px;

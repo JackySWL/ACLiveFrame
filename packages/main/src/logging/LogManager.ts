@@ -11,10 +11,17 @@ export interface LogEntry {
   correlationId?: string;
 }
 
+// Electron provides named severity. The deprecated numeric levels were
+// 0=verbose, 1=info, 2=warning, 3=error.
+export function consoleLevel(level: 'info'|'warning'|'error'|'debug'): LogEntry['level'] {
+  return level === 'warning' ? 'warn' : level
+}
+
 export interface LogManager {
   addLog(source: string, message: string, level: 'info' | 'error' | 'warn' | 'debug', correlationId?: string): void;
   getRecentLogs(count?: number): LogEntry[];
   getLogFiles(): string[];
+  getSessionBoundary?(): string;
   sanitizeMessage(message: string): string;
 }
 
@@ -25,6 +32,8 @@ class EnhancedLogManager implements LogManager {
   private readonly recentLogs: LogEntry[] = [];
   private readonly maxRecentLogs = 1000;
   private currentLogFile: string;
+  private readonly firstRuntime: string;
+  getSessionBoundary(): string { return this.firstRuntime }
   private currentFileSize = 0;
   private readonly dataManager = DataManager.getInstance();
 
@@ -41,10 +50,10 @@ class EnhancedLogManager implements LogManager {
   ];
 
   constructor() {
-    // 在根目录生成日志，每次启动生成新文件
-    this.logDir = path.join(process.cwd(), 'logs');
+    this.logDir = path.join(app.getPath('userData'), 'logs');
     this.ensureLogDirectory();
     this.currentLogFile = this.getCurrentLogFile();
+    this.firstRuntime = path.basename(this.currentLogFile);
     this.initializeCurrentFileSize();
   }
 
@@ -104,7 +113,9 @@ class EnhancedLogManager implements LogManager {
   }
 
   sanitizeMessage(message: string): string {
-    let sanitized = message;
+    const text=String(message)
+    if(/(?:rtmps?:\/\/|bearer\s|(?:token|cookie|password|secret|authorization|passphrase|stream[_-]?key|api[_-]?key|session[_-]?id|securitykey|pushurl|串流密钥|推流码|密码)["'\s]*[:=])/i.test(text))return '***REDACTED***'
+    let sanitized=text.replace(/[\r\n]+/g,' ').replace(/(https?:\/\/[^\s?#]+)[?#][^\s]*/gi,'$1').slice(0,8192);
     
     this.sensitivePatterns.forEach(pattern => {
       sanitized = sanitized.replace(pattern, (match) => {
@@ -121,6 +132,8 @@ class EnhancedLogManager implements LogManager {
 
   addLog(source: string, message: string, level: 'info' | 'error' | 'warn' | 'debug', correlationId?: string): void {
     const timestamp = new Date().toISOString();
+    source=this.sanitizeMessage(source).slice(0,96);
+    if(correlationId)correlationId=this.sanitizeMessage(correlationId).slice(0,96);
     const sanitizedMessage = this.sanitizeMessage(message);
     
     const logEntry: LogEntry = {

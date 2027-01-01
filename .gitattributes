@@ -1,4 +1,11 @@
-.github/actions/**/*.js linguist-detectable=false
-scripts/*.js linguist-detectable=false
-*.config.js linguist-detectable=false
 * text=auto eol=lf
+*.png binary
+*.jpg binary
+*.webp binary
+*.woff* binary
+*.ttf binary
+*.gif binary
+*.mp3 binary
+*.ogg binary
+*.icns binary
+*.zip binary

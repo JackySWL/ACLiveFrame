@@ -1,4 +1,6 @@
-import { ipcMain, app, dialog, shell, BrowserWindow } from 'electron';
+import {checkSender,openBrowser} from '../security/policy';
+import {writePrefs,readPrefs} from '../security/preferences';
+import { ipcMain as rawIPC, app, dialog, shell, BrowserWindow } from 'electron';
 import { acfunDanmuModule } from '../adapter/AcfunDanmuModule';
 import { RoomManager } from '../rooms/RoomManager';
 import { TokenManager } from '../server/TokenManager';
@@ -9,12 +11,14 @@ import { ConsoleManager } from '../console/ConsoleManager';
 import { WindowManager } from '../bootstrap/WindowManager';
 import { ConfigManager } from '../config/ConfigManager'; // Import ConfigManager
 import { LogManager } from '../logging/LogManager';
-import { DiagnosticsService } from '../logging/DiagnosticsService';
+import { DiagnosticsService, diagnosticSummary } from '../logging/DiagnosticsService';
+import { makeSupportReport, previousWarnings, saveSupportReport } from '../logging/SupportReport';
 import * as fs from 'fs';
 import path from 'path';
 import { pluginLifecycleManager } from '../plugins/PluginLifecycle';
 import { DataManager } from '../persistence/DataManager';
 import PluginPageStatusManager from '../persistence/PluginPageStatusManager';
+import type { PeachGiftMonitor } from '../adapter/PeachGiftMonitor';
 
 /**
  * Initializes all IPC handlers for the main process.
@@ -31,8 +35,13 @@ export function initializeIpcHandlers(
   configManager: ConfigManager, // Add ConfigManager to parameters
   logManager: LogManager,
   diagnosticsService: DiagnosticsService,
-  databaseManager: import('../persistence/DatabaseManager').DatabaseManager
+  databaseManager: import('../persistence/DatabaseManager').DatabaseManager,
+  peachGiftMonitor?: PeachGiftMonitor
 ) {
+  const ipcMain = {handle: (channel:string, handler:Parameters<typeof rawIPC.handle>[1])=>rawIPC.handle(channel,(event,...args)=>{
+    if(!checkSender(event)) throw Error('仅限本机应用窗口')
+    return handler(event,...args)
+  })}
   console.log('[IPC] Initializing IPC handlers...');
   const dataManager = DataManager.getInstance();
   const pageStatusManager = PluginPageStatusManager.getInstance();
@@ -118,6 +127,24 @@ export function initializeIpcHandlers(
     return diagnosticsService.generateDiagnosticPackage();
   });
 
+  let exportingSupport = false
+  ipcMain.handle('system.exportSupportLog', async (_event, context:unknown) => {
+    if(exportingSupport) return {ok:false,code:'busy'}
+    exportingSupport=true
+    try{
+      const root=app.getPath('userData')
+      const recent=logManager.getRecentLogs(500)
+      const boundary=logManager.getSessionBoundary?.()
+      const previous=(context as {previous?:unknown}|null)?.previous===true && boundary
+        ? await previousWarnings(root,boundary) : null
+      const safe=makeSupportReport(diagnosticSummary(recent),recent,context,previous)
+      return {ok:true,...await saveSupportReport(root,safe)}
+    }catch(e){
+      const full=(e as NodeJS.ErrnoException)?.code==='ENOSPC'
+      return {ok:false,code:full?'space':'write'}
+    }finally{exportingSupport=false}
+  })
+
   ipcMain.handle('system.getMemoryStats', async () => {
     try {
       const processMem = process.memoryUsage();
@@ -147,7 +174,7 @@ export function initializeIpcHandlers(
       if (!targetUrl || typeof targetUrl !== 'string') {
         throw new Error('Invalid url');
       }
-      await shell.openExternal(targetUrl);
+      await openBrowser(targetUrl);
       return { success: true };
     } catch (error: any) {
       return { success: false, error: error?.message || String(error) };
@@ -299,18 +326,24 @@ export function initializeIpcHandlers(
   ipcMain.handle('room.connect', async (_event, roomIdRaw: string) => {
     try {
       const roomId = String(roomIdRaw || '').trim();
-      if (!roomId) {
+      if (!/^[1-9]\d*$/.test(roomId) || !Number.isSafeInteger(+roomId)) {
         return { success: false, code: 'invalid_room_id', error: '房间ID无效' };
+      }
+
+      const managed = roomManager.getRoomInfo(roomId);
+      if (managed) {
+        if (managed.status === 'open') return { success: false, code: 'already_connected', error: '房间已连接' };
+        if (managed.status === 'connecting' || managed.status === 'reconnecting') {
+          return { success: false, code: 'connecting', error: '正在连接弹幕，请稍候' };
+        }
+        return await roomManager.reconnectRoom(roomId)
+          ? { success: true }
+          : { success: false, code: 'connect_failed', error: '弹幕重连失败，请检查直播状态' };
       }
 
       // 最大房间数量检查（RoomManager 当前最大为 3）
       if (roomManager.getRoomCount() >= 3) {
         return { success: false, code: 'max_rooms_reached', error: '已达到最大房间数' };
-      }
-
-      // 重复连接检查
-      if (roomManager.getRoomInfo(roomId)) {
-        return { success: false, code: 'already_connected', error: '房间已连接' };
       }
 
       const success = await roomManager.addRoom(roomId);
@@ -356,66 +389,31 @@ export function initializeIpcHandlers(
     }
   });
 
+  // sqlite3.Statement.get() returns the statement itself. Only its callback receives a row.
+  function cachedRoom(id: string): Promise<any> {
+    return new Promise((resolve,reject)=>{
+      databaseManager.getDb().get(
+        'SELECT room_id,live_id,title,cover_url,status,is_live,viewer_count,like_count,streamer_name,streamer_user_id FROM rooms_meta WHERE room_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1',
+        [id],(err: Error|null,row: unknown)=>err?reject(err):resolve(row)
+      );
+    });
+  }
   ipcMain.handle('room.status', async (_event, roomId: string) => {
     try {
       const info = roomManager.getRoomInfo(String(roomId));
-      if (info) {
-        return {
-          roomId: info.roomId,
-          status: info.status,
-          eventCount: info.eventCount,
-          connectedAt: info.connectedAt ?? null,
-          lastEventAt: info.lastEventAt ?? null,
-          reconnectAttempts: info.reconnectAttempts
-        };
-      }
-      try {
-        const db = databaseManager.getDb();
-        const stmt = db.prepare(
-          'SELECT room_id, status, is_live, title, cover_url, like_count, viewer_count, live_id, created_at FROM rooms_meta WHERE room_id = ? ORDER BY created_at DESC LIMIT 1'
-        );
-        const row: any = stmt.get(String(roomId));
-        try { stmt.finalize?.(); } catch {}
-        if (row) {
-          return {
-            roomId: String(row.room_id),
-            status: String(row.status || 'closed'),
-            eventCount: 0,
-            connectedAt: null,
-            lastEventAt: null,
-            reconnectAttempts: 0,
-            stale: true
-          };
-        }
-      } catch {}
-      return { error: 'not_found', code: 'not_found' };
-    } catch (err: any) {
-      
-      try {
-        const db = databaseManager.getDb();
-        const stmt = db.prepare(
-          'SELECT room_id, status, is_live, title, cover_url, like_count, viewer_count, live_id, created_at FROM rooms_meta WHERE room_id = ? ORDER BY created_at DESC LIMIT 1'
-        );
-        const row: any = stmt.get(String(roomId));
-        try { stmt.finalize?.(); } catch {}
-        if (row) {
-          return {
-            roomId: String(row.room_id),
-            status: String(row.status || 'closed'),
-            eventCount: 0,
-            connectedAt: null,
-            lastEventAt: null,
-            reconnectAttempts: 0,
-            stale: true
-          };
-        }
-      } catch {}
-      return { error: err?.message || String(err) };
-    }
+      if(info)return {
+        roomId:info.roomId,status:info.status,eventCount:info.eventCount,
+        isManager:info.isManager,streamInfo:info.streamInfo ?? info.adapter?.getCurrentStreamInfo?.(),
+        connectedAt:info.connectedAt??null,lastEventAt:info.lastEventAt??null,reconnectAttempts:info.reconnectAttempts
+      };
+      // Cached broadcast availability is never evidence of an active collector.
+      return {roomId:String(roomId),status:'closed',eventCount:0,connectedAt:null,lastEventAt:null,reconnectAttempts:0};
+    } catch (err:any) {return {error:err?.message||String(err)};}
   });
 
   // 获取房间详情（标题、主播、封面、观众数、点赞数等）
-  ipcMain.handle('room.details', async (_event, roomIdRaw: string) => {
+  const pendingDetails=new Map<string,Promise<any>>();
+  async function roomDetails(roomIdRaw:string) {
     try {
       const roomId = String(roomIdRaw || '').trim();
       if (!roomId) {
@@ -425,6 +423,7 @@ export function initializeIpcHandlers(
       // 聚合多来源，容错
       let data: any = {};
       let profile: any = {};
+      let gotStatus = false;
       let isLive = false;
       let liveId: string | undefined = undefined;
       let viewerCount = 0;
@@ -436,10 +435,11 @@ export function initializeIpcHandlers(
       try {
         const userInfoRes = await acfunDanmuModule.getUserLiveInfo(Number(roomId));
         if (userInfoRes && userInfoRes.success === true) {
-          data = userInfoRes.data || {};
+          gotStatus=!!userInfoRes.data;
+        data = userInfoRes.data || {};
           profile = data.profile || {};
-          isLive = Boolean(data.liveID);
-          liveId = data.liveID ? String(data.liveID) : undefined;
+          liveId = String(data.liveID || data.liveId || '').trim() || undefined;
+        isLive = Boolean(liveId);
           viewerCount = typeof data.onlineCount === 'number' ? data.onlineCount : viewerCount;
         }
       } catch {}
@@ -460,6 +460,7 @@ export function initializeIpcHandlers(
         const api = await acfunDanmuModule.getApiInstance();
         const roomInfoRes = await (api as any).danmu?.getLiveRoomInfo?.(roomId);
         if (roomInfoRes && roomInfoRes.success === true) {
+          gotStatus ||= !!roomInfoRes.data;
           const ri = roomInfoRes.data || {};
           if (typeof ri?.owner?.username === 'string' && ri.owner.username.trim().length > 0) {
             ownerUserName = ri.owner.username;
@@ -472,15 +473,16 @@ export function initializeIpcHandlers(
           if (typeof ri.owner?.avatar === 'string' && ri.owner.avatar.trim().length > 0) {
             streamerAvatar = ri.owner.avatar;
           }
-          if (!liveId && typeof ri.liveID === 'string' && ri.liveID.trim().length > 0) {
-            liveId = ri.liveID;
+          if (!liveId && String(ri.liveID||ri.liveId||'').trim()) {
+            liveId = String(ri.liveID||ri.liveId).trim();
             isLive = true;
           }
         }
       } catch {}
 
-      // 进一步通过用户信息获取更准确的主播名称与头像
-      try {
+      if (!gotStatus) throw Error('暂时无法获取直播状态');
+      // Avoid a redundant profile request when room information is already complete.
+      if (!ownerUserName || !streamerAvatar) try {
         const api = await acfunDanmuModule.getApiInstance();
         const userInfo = await (api as any).user?.getUserInfo?.(String(roomId));
         if (userInfo && userInfo.success === true) {
@@ -585,18 +587,13 @@ export function initializeIpcHandlers(
       
       try {
         const roomId = String(roomIdRaw || '').trim();
-        const db = databaseManager.getDb();
-        const stmt = db.prepare(
-          'SELECT room_id, live_id, title, cover_url, status, is_live, viewer_count, like_count, streamer_name, streamer_user_id, created_at FROM rooms_meta WHERE room_id = ? ORDER BY created_at DESC LIMIT 1'
-        );
-        const row: any = stmt.get(roomId);
-        try { stmt.finalize?.(); } catch {}
+        const row = await cachedRoom(roomId);
         if (row) {
           return {
             success: true,
             data: {
               roomId: String(row.room_id),
-              liveId: row.live_id ? String(row.live_id) : undefined,
+              liveId: row.live_id && String(row.live_id)!==roomId ? String(row.live_id) : undefined,
               title: typeof row.title === 'string' && row.title ? row.title : `直播间 ${roomId}`,
               isLive: Number(row.is_live) === 1,
               status: String(row.status || (Number(row.is_live) === 1 ? 'open' : 'closed')),
@@ -617,6 +614,16 @@ export function initializeIpcHandlers(
       } catch {}
       return { success: false, code: 'exception', error: err?.message || String(err) };
     }
+  }
+  ipcMain.handle('room.details', async (_event, roomIdRaw:string)=>{
+    const id=String(roomIdRaw||'').trim();
+    if(!/^[1-9]\d*$/.test(id)||!Number.isSafeInteger(+id))return {success:false,code:'invalid_room_id',error:'房间ID无效'};
+    let task=pendingDetails.get(id);
+    if(!task){
+      task=roomDetails(id).finally(()=>pendingDetails.delete(id));
+      pendingDetails.set(id,task);
+    }
+    return task;
   });
 
   // 设置房间优先级
@@ -785,7 +792,6 @@ export function initializeIpcHandlers(
     }
   });
 
-  // 清理：插件禁用或卸载时停止ticker
   try {
     const broadcastPluginStatus = (event: string, payload: any) => {
       try {
@@ -876,11 +882,6 @@ export function initializeIpcHandlers(
         pluginWindowManager.send(id, 'plugin-config-updated', { pluginId: id, config: merged });
       } catch {}
 
-      // 同步 tickerEnabled 到主进程的全局ticker
-      try {
-        const enabled = !!merged.tickerEnabled;
-        if (enabled) startTicker(id, 'Ticker: toast', { durationMs: 2500 }); else stopTicker(id);
-      } catch {}
 
       try {
         const pm = (pluginManager as any).processManager as any;
@@ -1511,6 +1512,10 @@ export function initializeIpcHandlers(
           const enabled = !!newConfig['app.autoStart'];
           try { app.setLoginItemSettings({ openAtLogin: enabled }); } catch {}
         }
+        // 即时应用：主页投桃监听配置变更
+        if (Object.keys(newConfig).some((k) => k.startsWith('peachMonitor.'))) {
+          try { peachGiftMonitor?.reloadConfig(); } catch {}
+        }
       } catch {}
       return { success: true };
     } catch (error: any) {
@@ -1732,20 +1737,7 @@ export function initializeIpcHandlers(
         const filename = `config-${Date.now()}.zip`;
         filepath = path.join(outDir, filename);
       }
-      const output = fs.createWriteStream(filepath);
-      const archiver = (await import('archiver')).default('zip', { zlib: { level: 9 } });
-      await new Promise<void>((resolve, reject) => {
-        output.on('close', () => resolve());
-        output.on('error', (e) => reject(e));
-        archiver.on('error', (e: any) => reject(e));
-        archiver.pipe(output);
-        const userData = app.getPath('userData');
-        const configFile = path.join(userData, 'config.json');
-        const secretsFile = path.join(userData, 'secrets.json');
-        try { if (fs.existsSync(configFile)) archiver.file(configFile, { name: 'config.json' }); } catch {}
-        try { if (fs.existsSync(secretsFile)) archiver.file(secretsFile, { name: 'secrets.json' }); } catch {}
-        archiver.finalize();
-      });
+      await writePrefs(filepath,configManager.getAll());
       return { success: true, filepath };
     } catch (err: any) {
       return { success: false, error: err?.message || String(err) };
@@ -1757,9 +1749,7 @@ export function initializeIpcHandlers(
       if (!zipPath || typeof zipPath !== 'string' || !fs.existsSync(zipPath)) {
         return { success: false, error: 'zip_not_found' };
       }
-      const unzipper = await import('unzipper');
-      const userData = app.getPath('userData');
-      await fs.createReadStream(zipPath).pipe(unzipper.Extract({ path: userData })).promise();
+      configManager.setAll(await readPrefs(zipPath));
       return { success: true };
     } catch (err: any) {
       return { success: false, error: err?.message || String(err) };
@@ -1841,20 +1831,16 @@ export function initializeIpcHandlers(
   });
 
 console.log('[IPC] All IPC handlers initialized successfully');
-}
   ipcMain.handle('config.setDir', async (_event, dir: string) => {
     try {
       const target = String(dir || '').trim();
       if (!target) return { success: false, error: 'invalid_dir' };
-      try { if (!fs.existsSync(target)) fs.mkdirSync(target, { recursive: true }); } catch {}
-      // 保存设置
-      configManager.set('config.dir', target);
-      // 复制现有配置文件
-      const userData = app.getPath('userData');
-      const srcConfig = path.join(userData, 'config.json');
-      const srcSecrets = path.join(userData, 'secrets.json');
-      try { if (fs.existsSync(srcConfig)) fs.copyFileSync(srcConfig, path.join(target, 'config.json')); } catch {}
-      try { if (fs.existsSync(srcSecrets)) fs.copyFileSync(srcSecrets, path.join(target, 'secrets.json')); } catch {}
+      if(!path.isAbsolute(target)||/^[/\\]{2}/.test(target))throw Error('请选择本机目录')
+      if(path.resolve(target)===path.resolve(app.getPath('userData')))return {success:true}
+      fs.mkdirSync(target,{recursive:true})
+      if(!fs.lstatSync(target).isDirectory()||fs.readdirSync(target).length)throw Error('为防止覆盖，请选择空目录')
+      fs.writeFileSync(path.join(target,'config.json'),JSON.stringify(configManager.getAll()),{flag:'wx'})
+      configManager.set('config.dir', target)
       return { success: true };
     } catch (err: any) {
       return { success: false, error: err?.message || String(err) };
@@ -1872,3 +1858,4 @@ console.log('[IPC] All IPC handlers initialized successfully');
       return { success: false, error: err?.message || String(err) };
     }
   });
+}

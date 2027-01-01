@@ -1,3 +1,4 @@
+import {localRequest,authorizedShell,bindShell} from '../security/policy';
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -16,6 +17,7 @@ import { PluginWindowManager } from "../plugins/PluginWindowManager";
 import { AcfunApiProxy } from "./AcfunApiProxy";
 import { TokenManager } from "./TokenManager";
 import { DataManager, IDataManager } from "../persistence/DataManager";
+import { PeachGiftMonitor } from "../adapter/PeachGiftMonitor";
 import { registerAll } from "./routes";
 
 /**
@@ -28,6 +30,7 @@ export interface ApiServerConfig {
   enableHelmet?: boolean;
   enableCompression?: boolean;
   enableLogging?: boolean;
+  hostOnlyPeaches?: boolean;
 }
 
 /**
@@ -52,6 +55,7 @@ export class ApiServer {
   private dataManager: IDataManager;
   private windowManager?: WindowManager;
   private pluginWindowManager?: PluginWindowManager;
+  private peachGiftMonitor?: PeachGiftMonitor;
   private connections: Set<import("net").Socket> = new Set();
   private routesInitialized: boolean = false;
 
@@ -106,6 +110,10 @@ export class ApiServer {
     this.pluginWindowManager = pluginWindowManager;
   }
 
+  public setPeachGiftMonitor(monitor: PeachGiftMonitor): void {
+    this.peachGiftMonitor = monitor;
+  }
+
   public setPort(port: number): void {
     this.config.port = port;
   }
@@ -114,6 +122,26 @@ export class ApiServer {
    * 配置中间件
    */
   private configureMiddleware(): void {
+    this.app.use((req,res,next)=>{
+      if (!localRequest(req.headers.host||'',req.headers.origin,this.config.port,req.get('x-acframe-shell'),req.get('sec-fetch-site'),req.method)){
+        res.status(403).json({error:'LOCAL_REQUEST_REQUIRED'})
+        return
+      }
+      const shell=authorizedShell(req.get('x-acframe-shell'))
+      delete req.headers['x-acframe-shell']
+      // Old internal archives can contain home-page gifts. Keep personal
+      // history, exports and the monitor behind the existing main-window check.
+      if(req.method!=='OPTIONS' && !shell &&
+         /^\/api\/(peach-monitor|events|stats\/events|export|users)(?:\/|$)/i.test(req.path)){
+        res.status(403).json({error:'SHELL_REQUIRED'})
+        return
+      }
+      if(req.method!=='OPTIONS'&&!shell&&/^\/api\/(acfun|proxy|system|logger|logs)(?:\/|$)/i.test(req.path)){
+        res.status(403).json({error:'SHELL_REQUIRED'})
+        return
+      }
+      next()
+    })
     // 安全中间件
     if (this.config.enableHelmet) {
       this.app.use(
@@ -130,7 +158,7 @@ export class ApiServer {
     if (this.config.enableCors) {
       this.app.use(
         cors({
-          origin: true, // 允许所有来源，适用于本地开发
+          origin: true, // 已核对 Host、来源及本机窗口
           credentials: true,
         })
       );
@@ -163,7 +191,7 @@ export class ApiServer {
     if (this.config.enableLogging) {
       const logManager = getLogManager();
       this.app.use(
-        morgan("combined", {
+        morgan(":method :status :response-time ms", {
           skip: (req: express.Request, res: express.Response) => {
             if (process.env.ACFRAME_DEBUG_LOGS === "1") return false;
             const url = req.originalUrl || req.url || "";
@@ -216,10 +244,12 @@ export class ApiServer {
       dataManager: this.dataManager,
       windowManager: this.windowManager,
       pluginWindowManager: this.pluginWindowManager,
+      peachGiftMonitor: this.peachGiftMonitor,
       pluginRoutes: this.pluginRoutes,
       getWindowManager: () => this.windowManager,
       getPluginWindowManager: () => this.pluginWindowManager,
       getPluginManager: () => this.pluginManager,
+      getPeachGiftMonitor: () => this.peachGiftMonitor,
     };
     registerAll(context);
     this.app.use((req: express.Request, res: express.Response) => {
@@ -320,6 +350,7 @@ export class ApiServer {
         } catch {}
 
         this.server.listen(this.config.port, this.config.host, () => {
+          bindShell(this.config.port)
           console.log(
             `[ApiServer] HTTP server running at http://${this.config.host}:${this.config.port}`
           );

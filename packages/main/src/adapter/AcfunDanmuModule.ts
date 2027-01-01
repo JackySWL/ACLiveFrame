@@ -47,6 +47,10 @@ const DEFAULT_CONFIG: AcfunDanmuConfig = {
 export class AcfunDanmuModule implements AppModule {
   private pooledConnection: PooledConnection | null = null;
   private config: AcfunDanmuConfig;
+  private connectionRequest?:Promise<PooledConnection>;
+  private connectionEpoch=0;
+  private readonly handleAlert=(alert:any)=>this.log(`Performance alert: ${alert.type} - ${alert.message}`,'error');
+  private readonly handleMonitorError=(err:unknown)=>this.log(`Performance monitor error: ${err instanceof Error ? err.message : String(err)}`,'error');
   private logCallback: ((message: string, type: 'info' | 'error') => void) | null = null;
   private logManager: ReturnType<typeof getLogManager>;
   private isInitialized: boolean = false;
@@ -62,18 +66,21 @@ export class AcfunDanmuModule implements AppModule {
    * 验证和合并配置，确保符合acfunlive-http-api规范
    */
   private validateAndMergeConfig(config: Partial<AcfunDanmuConfig>): AcfunDanmuConfig {
-    const mergedConfig = { ...DEFAULT_CONFIG, ...config };
+    const mergedConfig = { ...DEFAULT_CONFIG, ...config, apiConfig: {
+      ...DEFAULT_CONFIG.apiConfig, ...config.apiConfig,
+      headers:{...DEFAULT_CONFIG.apiConfig.headers,...config.apiConfig?.headers}
+    } };
     
     // 验证API配置
     if (mergedConfig.apiConfig) {
       // 确保timeout是有效数值
-      if (mergedConfig.apiConfig.timeout && (mergedConfig.apiConfig.timeout < 1000 || mergedConfig.apiConfig.timeout > 120000)) {
+      if (!Number.isFinite(mergedConfig.apiConfig.timeout)||Number(mergedConfig.apiConfig.timeout)<1000||Number(mergedConfig.apiConfig.timeout)>120000) {
         this.log('Invalid timeout value, using default 30000ms', 'error');
         mergedConfig.apiConfig.timeout = 30000;
       }
       
       // 确保retryCount是有效数值
-      if (mergedConfig.apiConfig.retryCount && (mergedConfig.apiConfig.retryCount < 0 || mergedConfig.apiConfig.retryCount > 10)) {
+      if (!Number.isSafeInteger(mergedConfig.apiConfig.retryCount)||Number(mergedConfig.apiConfig.retryCount)<0||Number(mergedConfig.apiConfig.retryCount)>10) {
         this.log('Invalid retryCount value, using default 3', 'error');
         mergedConfig.apiConfig.retryCount = 3;
       }
@@ -97,12 +104,15 @@ export class AcfunDanmuModule implements AppModule {
 
   // 获取当前配置
   getConfig(): AcfunDanmuConfig {
-    return { ...this.config };
+    return this.validateAndMergeConfig(this.config);
   }
 
   // 更新配置
   updateConfig(config: Partial<AcfunDanmuConfig>): void {
-    this.config = { ...this.config, ...config };
+    this.config = this.validateAndMergeConfig({...this.config,...config,apiConfig:{...this.config.apiConfig,...config.apiConfig,
+      headers:{...this.config.apiConfig.headers,...config.apiConfig?.headers}}});
+    this.connectionEpoch++;
+    this.connectionRequest=undefined;
     
     // 如果有活跃连接，释放并重新获取以应用新配置
     if (this.pooledConnection) {
@@ -115,29 +125,27 @@ export class AcfunDanmuModule implements AppModule {
 
   // 初始化模块
   async initialize(): Promise<void> {
+    if(this.isInitialized)return;
     try {
       this.log('Initializing AcfunDanmuModule...', 'info');
       
-      // 启动性能监控
+      performanceMonitor.on('alert',this.handleAlert);
+      performanceMonitor.on('error',this.handleMonitorError);
       performanceMonitor.start();
-      
-      // 设置性能监控事件监听器
-      performanceMonitor.on('alert', (alert) => {
-        this.log(`Performance alert: ${alert.type} - ${alert.message}`, 'error');
-      });
-      
-      performanceMonitor.on('error', (error) => {
-        this.log(`Performance monitor error: ${error instanceof Error ? error.message : String(error)}`, 'error');
-      });
-      
       // 这里可以添加初始化逻辑，比如验证API连接等
       this.isInitialized = true;
       
       this.log('AcfunDanmuModule initialized successfully', 'info');
     } catch (error) {
+      this.detachMonitor();
       this.log(`Failed to initialize AcfunDanmuModule: ${error instanceof Error ? error.message : String(error)}`, 'error');
       throw error;
     }
+  }
+
+  private detachMonitor(){
+    performanceMonitor.off('alert',this.handleAlert);
+    performanceMonitor.off('error',this.handleMonitorError);
   }
 
   // 销毁模块
@@ -146,6 +154,9 @@ export class AcfunDanmuModule implements AppModule {
       this.log('Destroying AcfunDanmuModule...', 'info');
       
       // 停止性能监控
+      this.connectionEpoch++;
+      this.connectionRequest=undefined;
+      this.detachMonitor();
       performanceMonitor.stop();
       
       if (this.pooledConnection) {
@@ -452,11 +463,24 @@ export class AcfunDanmuModule implements AppModule {
   }
 
   // 获取API实例（用于其他模块直接访问）
+  private async getConnection(type:'auth'|'live'):Promise<PooledConnection>{
+    if(this.pooledConnection)return this.pooledConnection;
+    if(this.connectionRequest)return this.connectionRequest;
+    const epoch=this.connectionEpoch;
+    const task=acfunApiConnectionPool.acquire(type).then(conn=>{
+      if(epoch!==this.connectionEpoch){
+        acfunApiConnectionPool.release(conn.id);
+        throw new Error('Connection was superseded');
+      }
+      return this.pooledConnection=conn;
+    });
+    this.connectionRequest=task;
+    try{return await task}
+    finally{if(this.connectionRequest===task)this.connectionRequest=undefined}
+  }
+
   async getApiInstance(): Promise<AcFunLiveApi> {
-    if (!this.pooledConnection) {
-      this.pooledConnection = await acfunApiConnectionPool.acquire('auth');
-    }
-    return this.pooledConnection.api;
+    return (await this.getConnection('auth')).api;
   }
 
   // 性能监控相关方法
@@ -507,15 +531,14 @@ export class AcfunDanmuModule implements AppModule {
       }
       
       // 获取连接池中的API实例
-      if (!this.pooledConnection) {
-        this.pooledConnection = await acfunApiConnectionPool.acquire('live');
-      }
+      const conn=await this.getConnection('live');
       
       // 确保身份验证
       await this.ensureAuthentication();
+      if(!this.isInitialized||conn!==this.pooledConnection)throw new Error('Connection was superseded');
       
       this.log(`Calling API method: ${methodName}`, 'debug');
-      const result = await apiCall(this.pooledConnection.api);
+      const result = await apiCall(conn.api);
       this.log(`API method ${methodName} completed successfully`, 'debug');
       return result;
     } catch (error) {
@@ -580,7 +603,7 @@ export class AcfunDanmuModule implements AppModule {
 
   // 私有方法：日志记录
   private log(message: string, type: 'info' | 'error' | 'debug'): void {
-    if (this.config.logLevel === 'debug' || type !== 'debug') {
+    if (type==='error'||this.config?.logLevel==='debug'||(type==='info'&&this.config?.logLevel!=='error')) {
       if (this.logCallback) {
         this.logCallback(message, type === 'debug' ? 'info' : type);
       } else {

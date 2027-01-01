@@ -3,24 +3,15 @@ import { ref, computed, watch } from 'vue';
 import { reportReadonlyUpdate } from '../utils/readonlyReporter';
 
 export const useSidebarStore = defineStore('sidebar', () => {
-  // 状态 - 固定为展开状态
-  const collapsed = ref(false); // 固定为false，不允许折叠
-  const width = ref(240); // 默认宽度
-  const collapsedWidth = ref(64); // 保留但不使用
-
-  // 计算属性 - 始终返回展开宽度
-  const currentWidth = computed(() => width.value); // 始终使用展开宽度
-  const isCollapsed = computed(() => false); // 始终返回false
-
-  // 动作 - 移除折叠相关功能
-  function toggleCollapse() {
-    // 不执行任何操作，保持展开状态
-    console.log('Sidebar collapse is disabled - always expanded');
-  }
-
-  function setCollapsed(_value: boolean) {
-    // 不执行任何操作，保持展开状态
-    console.log('Sidebar collapse is disabled - always expanded');
+  const collapsed = ref(false)
+  const width = ref(208)
+  const collapsedWidth = ref(64)
+  const currentWidth = computed(() => collapsed.value ? 0 : width.value)
+  const isCollapsed = computed(() => collapsed.value)
+  function toggleCollapse() { setCollapsed(!collapsed.value) }
+  function setCollapsed(value: boolean) {
+    collapsed.value = value
+    saveToStorage()
   }
 
   function setWidth(value: number) {
@@ -36,7 +27,7 @@ export const useSidebarStore = defineStore('sidebar', () => {
   function saveToStorage() {
     try {
       const sidebarState = {
-        collapsed: false, // 始终保存为false
+        collapsed: collapsed.value,
         width: width.value,
         collapsedWidth: collapsedWidth.value,
       };
@@ -51,9 +42,8 @@ export const useSidebarStore = defineStore('sidebar', () => {
       const saved = localStorage.getItem('sidebarState');
       if (saved) {
         const state = JSON.parse(saved);
-        // 忽略保存的collapsed状态，始终保持展开
-        collapsed.value = false;
-        width.value = state.width ?? 240;
+        collapsed.value = state.collapsed === true
+        width.value = 208
         collapsedWidth.value = state.collapsedWidth ?? 64;
       }
     } catch (err) {
@@ -83,9 +73,9 @@ export const useSidebarStore = defineStore('sidebar', () => {
   }
 
   // 变更订阅：侧边栏宽度变化时统一上报
-  watch(width, () => {
+  watch(currentWidth, () => {
     try {
-      reportReadonlyUpdate({ sidebar: { collapsed: false, width: currentWidth.value } });
+      reportReadonlyUpdate({ sidebar: { collapsed: collapsed.value, width: currentWidth.value } });
     } catch {}
   });
 

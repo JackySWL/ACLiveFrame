@@ -8,7 +8,6 @@
         :default-expanded="['live','plugins','system']"
         theme="light"
         width="100%"
-        @change="handleMenuChange"
       >
         <!-- 首页 -->
         <t-menu-item
@@ -67,10 +66,17 @@
             </template>
             我的直播间
           </t-menu-item>
+          <t-menu-item value="live-peach-club" @click="navigateTo('/live/peach-club')" data-club-nav>
+            <template #icon>
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8C7 7 3 10 3 15c0 4 4 7 9 6 6 1 9-2 9-6 0-5-4-8-9-7Zm0 0Q13 2 20 3q-2 5-8 5Zm0 0Q10 3 6 3m6 5q4 4 2 8"/></svg>
+            </template>
+            桃友会
+          </t-menu-item>
         </t-submenu>
         
         <!-- 插件管理 -->
         <t-submenu
+          v-if="!pilot.simple"
           value="plugins"
           title="插件"
         >
@@ -130,7 +136,12 @@
             </template>
             系统设置
           </t-menu-item>
+          <t-menu-item value="system-rescue" data-rescue-nav @click="navigateTo('/system/rescue')">
+            <template #icon><t-icon name="tools" /></template>
+            故障自救
+          </t-menu-item>
           <t-menu-item
+            v-if="!pilot.simple"
             value="system-console"
             @click="navigateTo('/system/console')"
           >
@@ -140,8 +151,9 @@
             控制台
           </t-menu-item>
           <t-menu-item
-            value="system-develop"
-            @click="showDevelopmentPopup"
+            v-if="!pilot.simple"
+          value="system-develop"
+            @click="navigateTo('/system/develop')"
           >
             <template #icon>
               <t-icon name="bug" />
@@ -157,7 +169,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue';
+import {pilot} from "../stores/pilot"
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { resolvePrimaryHostingType } from '../utils/hosting';
 import { usePluginStore } from '../stores/plugin';
@@ -166,7 +179,6 @@ import { reportReadonlyUpdate } from '../utils/readonlyReporter'
 import { getApiBase } from '../utils/hosting'
 import { useAccountStore } from '../stores/account'
 import { useRoomStore } from '../stores/room'
-import { GlobalPopup } from '../services/globalPopup';
 
 interface DynamicPlugin {
   id: string;
@@ -231,11 +243,17 @@ function updateActiveMenu(path: string) {
   } else if (path.startsWith('/live/create')) {
     activeMenu.value = 'live-create';
     activePlugin.value = null;
+  } else if (path.startsWith('/live/peach-club')) {
+    activeMenu.value = 'live-peach-club';
+    activePlugin.value = null;
   } else if (path.startsWith('/plugins/management')) {
     activeMenu.value = 'plugin-management';
     activePlugin.value = null;
   } else if (path.startsWith('/system/settings')) {
     activeMenu.value = 'system-settings';
+    activePlugin.value = null;
+  } else if (path.startsWith('/system/rescue')) {
+    activeMenu.value = 'system-rescue';
     activePlugin.value = null;
   } else if (path.startsWith('/system/console')) {
     activeMenu.value = 'system-console';
@@ -262,10 +280,6 @@ function updateActiveMenu(path: string) {
   }
 }
 
-function handleMenuChange(value: string) {
-  console.log('Menu changed:', value);
-}
-
 async function navigateTo(path: string) {
   try {
     await router.push(path);
@@ -277,10 +291,6 @@ async function navigateTo(path: string) {
     const pageTitle = String((rt?.meta as any)?.title || '');
     reportReadonlyUpdate({ ui: { routePath, pageName, pageTitle } });
   } catch {}
-}
-
-function showDevelopmentPopup() {
-  GlobalPopup.alert('开发中，敬请期待');
 }
 
 async function navigateToLiveCreate() {
@@ -427,6 +437,7 @@ onMounted(() => {
   document.addEventListener('keydown', handleKeyboardShortcut);
   
 });
+onUnmounted(()=>document.removeEventListener('keydown',handleKeyboardShortcut));
 </script>
 
 <style scoped>
@@ -517,6 +528,8 @@ onMounted(() => {
   display: flex;
   align-items: center;
 }
+
+:deep([data-club-nav] svg) { margin-right: 8px; flex-shrink:0; }
 
 .plugin-details {
   flex: 1;

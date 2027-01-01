@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128">
+<title>投桃报李 · 桃花玉佩</title>
+<defs>
+ <linearGradient id="gold" x2=".3" y2="1"><stop stop-color="#fff5bb"/><stop offset=".27" stop-color="#ffcc64"/><stop offset=".52" stop-color="#fff4bc"/><stop offset="1" stop-color="#e89936"/></linearGradient>
+ <linearGradient id="stone" x2=".5" y2="1"><stop stop-color="#13657e"/><stop offset=".53" stop-color="#259c95"/><stop offset="1" stop-color="#93f9c9"/></linearGradient>
+ <radialGradient id="fruit" cx=".39" cy=".18" r=".86"><stop stop-color="#fffcec"/><stop offset=".24" stop-color="#ffe1bb"/><stop offset=".57" stop-color="#ff98a3"/><stop offset=".89" stop-color="#fb567f"/><stop offset="1" stop-color="#cf3969"/></radialGradient>
+ <linearGradient id="leaf" x2=".7" y2="1"><stop stop-color="#ceff85"/><stop offset="1" stop-color="#23b58a"/></linearGradient>
+ <path id="base" d="M64 9C83 9 91 24 91 29C107 28 122 44 118 60C117 68 112 74 106 77C110 91 102 107 88 109C79 111 70 108 64 103C54 113 36 112 27 103Q16 93 22 77C5 69 4 46 18 35Q26 28 37 29C40 17 50 9 64 9Z"/>
+ <path id="petal" d="M0 0C-16-8-10-20-2-17L0-14L3-17C11-18 13-7 0 0Z"/>
+ <g id="flower" fill="#fff7dc" stroke="#df7553" stroke-width="1.35" stroke-linejoin="round"><use href="#petal"/><use href="#petal" transform="rotate(72)"/><use href="#petal" transform="rotate(144)"/><use href="#petal" transform="rotate(216)"/><use href="#petal" transform="rotate(288)"/><circle r="6" fill="#ffb830"/><circle r="2.7" fill="#fff8bb" stroke="none"/></g>
+ <path id="spark" d="M0-11Q1-1 9 0Q1 1 0 11Q-1 1-9 0Q-1-1 0-11"/>
+</defs>
+<g stroke-linejoin="round" stroke-linecap="round">
+ <path d="M57 101Q56 112 47 117L57 116L63 125L68 117L80 119Q70 109 71 100Z" fill="#fe6e73" stroke="#8f3e50" stroke-width="3"/>
+ <use href="#base" fill="url(#gold)" stroke="#72374a" stroke-width="4"/>
+ <use href="#base" fill="url(#stone)" stroke="#b47540" stroke-width="1.5" transform="translate(64 60)scale(.895)translate(-64 -60)"/>
+ <path d="M13 56Q13 36 36 33M45 24Q52 10 71 14M103 35Q112 39 114 50" fill="none" stroke="#fffbe3" stroke-width="3.3"/>
+ <path d="M18 63Q29 83 55 85Q86 101 110 64C96 76 92 64 81 70S63 82 43 73Q22 62 18 63Z" fill="#c1ffda" opacity=".55"/>
+ <path d="M62 51C60 29 47 29 27 19C28 32 31 48 62 51ZM61 48C61 27 76 20 95 20C88 28 93 42 61 48Z" fill="url(#leaf)" stroke="#12675d" stroke-width="3.3"/>
+ <path d="M42 33L59 46M66 43L83 30" fill="none" stroke="#fcffc6" stroke-width="3"/>
+ <path d="M59 98C36 97 18 82 22 61C24 48 32 43 44 41Q59 38 64 28C71 42 97 34 103 57C110 79 93 94 72 97Q65 101 59 98Z" fill="#78284f" opacity=".4" transform="translate(0 3)"/>
+ <path d="M59 98C36 97 18 82 22 61C24 48 32 43 44 41Q59 38 64 28C71 42 97 34 103 57C110 79 93 94 72 97Q65 101 59 98Z" fill="url(#fruit)" stroke="#962b59" stroke-width="3.5"/>
+ <path d="M63 31C68 44 94 38 100 57Q95 46 80 48Q74 48 68 52Q80 44 63 31" fill="#fff2d3"/>
+ <path d="M65 35Q90 51 66 82Q81 52 65 35" fill="#c94763" opacity=".76"/>
+ <path d="M34 61Q36 53 45 52" stroke="#fff9ec" stroke-width="6" fill="none"/><ellipse cx="31" cy="70" rx="2.7" ry="2.2" fill="#fffbd7"/>
+ <path d="M61 94Q42 94 36 82M80 91Q95 85 97 71" stroke="#ffada4" stroke-width="2.5" fill="none"/>
+ <path d="M86 93Q106 73 114 79Q110 90 90 98L104 106Q90 109 82 96" stroke="#186d63" fill="url(#leaf)" stroke-width="2.5"/>
+ <use href="#flower" transform="translate(89 85) rotate(14) scale(1.17)"/>
+ <use href="#flower" transform="translate(106 68) scale(.49)"/>
+ <g fill="#fff8a1" stroke="#bc793e" stroke-width="1"><use href="#spark" transform="translate(22 42) scale(1.23)"/><use href="#spark" transform="translate(105 25)scale(.85)"/><use href="#spark" transform="translate(23 86)scale(.73)"/></g>
+ <circle cx="63" cy="106" r="6" fill="url(#gold)" stroke="#953c4e" stroke-width="2"/><circle cx="63" cy="105" r="2.5" fill="#ffffff"/>
+</g></svg>

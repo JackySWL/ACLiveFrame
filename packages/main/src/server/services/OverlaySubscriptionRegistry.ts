@@ -195,7 +195,7 @@ export class OverlaySubscriptionRegistry {
   public shouldDeliver(
     pluginId: string,
     clientId: string,
-    env: { kind?: string; roomId?: string; payload?: any }
+    env: { kind?: string; roomId?: string; event?: string; payload?: any }
   ): boolean {
     const sub = this.get(pluginId, clientId);
     if (!sub) return false;
@@ -228,7 +228,7 @@ export class OverlaySubscriptionRegistry {
       if (ruleForRoom.types.length === 0) return false;
 
       const payload = env.payload || {};
-      const t = String((payload && (payload.type || payload.event_type)) || "").toLowerCase();
+      const t = String((payload && (payload.event_type || payload.type || env.event)) || "").toLowerCase();
       if (!t) return false;
       const lowers = ruleForRoom.types.map((x) => String(x || "").toLowerCase());
       return lowers.includes(t);

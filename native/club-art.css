@@ -1,0 +1,30 @@
+/* R5. Membership decorations are scoped to plain chat and never restyle legacy templates. */
+.ac-peach-face{display:inline-flex;vertical-align:middle;position:relative;margin-right:.48em}
+.ac-peach-face .face{margin:0}
+.ac-peach-mark{position:relative;display:inline-flex;vertical-align:middle;align-items:center;justify-content:center;width:1.34em;height:1.34em;line-height:1;flex:none;margin:0 .24em 0 0}
+.ac-peach-mark img{width:100%;height:100%;object-fit:contain;margin:0;display:block;filter:drop-shadow(0 1px 1px #32133436)}
+.ac-peach-mark .ac-lobe{position:absolute;background:#ff9cba;width:.24em;height:.32em;border-radius:50% 50% 20% 20%;box-shadow:0 0 0 1px #552d63;transform-origin:50% .37em;left:0;top:-.22em}
+.ac-peach-face .ac-peach-mark{position:absolute;right:-.46em;bottom:-.22em;height:1em;width:1em;margin:0}
+.ac-peach-mark.ac-peach-widget-corner{position:absolute;right:-.1em;bottom:-.12em;width:1em;height:1em;margin:0;pointer-events:none}
+.ac-peach-name{display:inline-flex;align-items:center;vertical-align:middle;border-radius:.38em;padding:.05em .34em;color:#442445;background:#ffe6d9;font-size:.76em;line-height:1.5;margin-right:.38em}
+.ac-peach-notices{flex:none;display:flex;flex-direction:column;align-items:flex-start;gap:5px;max-width:100%;overflow:visible}
+.ac-peach-welcome{display:flex;align-items:center;gap:.38em;font:bold clamp(14px,1em,23px)/1.5 "Microsoft YaHei",sans-serif;border-radius:16px 16px 16px 4px;padding:.36em .72em;color:#fff7ea;background:linear-gradient(120deg,#382b57,#1d254d);border:1px solid #f1ba99;overflow-wrap:anywhere}
+.ac-peach-welcome{max-width:100%;min-width:0;box-sizing:border-box}
+.ac-peach-welcome>span:last-child{min-width:0;overflow-wrap:anywhere;white-space:normal;unicode-bidi:plaintext}
+.ac-peach-welcome .ac-peach-mark{width:1.9em;height:1.9em;flex:none}
+.ac-peach-welcome.cheer{border-color:#ffe399;background:linear-gradient(120deg,#9d385a,#6a315c 52%,#452e69)}
+.ac-peach-finale{position:relative;display:flex;overflow:hidden;isolation:isolate;flex-direction:column;align-items:flex-start;justify-content:center;width:100%;min-height:min(45vw,32vh);max-height:95vh;background:linear-gradient(90deg,#17153552,transparent),url('/imgs/club/moon.svg') center right/cover no-repeat #1a2349;color:#fff5e8;border-radius:.85em;padding:1.1em 4%;font:500 clamp(13px,3.35vw,32px)/1.5 "Microsoft YaHei",sans-serif;overflow-wrap:anywhere}
+.ac-peach-finale>strong{font-family:'KaiTi','STKaiti',serif;font-size:1.56em;letter-spacing:.08em;margin:.24em 0;color:#fff2d2}
+.ac-peach-finale>div{position:relative;z-index:1}
+.ac-peach-finale .ac-month{font-size:.83em;color:#ffd0c9}
+.ac-peach-finale .ac-names{max-width:68%;background:#1d173dbd;border-radius:.5em;font-size:.82em;padding:.4em .7em;color:#ffceda;margin-top:.6em}
+.ac-peach-finale .ac-dot{position:absolute;display:block;font-size:.75em;line-height:1;color:#f9aabd;filter:drop-shadow(0 1px 1px #632845);z-index:-1}
+.ac-peach-multi{background:linear-gradient(95deg,#ffbed5,#ffe693,#aff5d7,#b2dbff,#e4c7ff);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none}
+.ac-peach-multi.light{background-image:linear-gradient(95deg,#922350,#805100,#005958,#1a4681,#623799)}
+@media(prefers-reduced-motion:no-preference){
+ .ac-peach-welcome,.ac-peach-finale{animation:ac-peach-in .34s ease-out both}
+ .ac-peach-finale .ac-dot{animation:ac-peach-in .5s ease-out both}
+ @keyframes ac-peach-in{from{opacity:0;transform:translateY(.38em) scale(.975)}to{opacity:1;transform:none}}
+}
+@media(max-width:320px){.ac-peach-finale{background-position:68% center;text-shadow:0 1px 3px #121529}.ac-peach-finale>strong{font-size:1.25em}.ac-peach-finale .ac-names{max-width:100%}}
+@media(forced-colors:active){.ac-peach-multi,.ac-peach-multi.light{color:CanvasText;background:none}}

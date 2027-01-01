@@ -12,6 +12,7 @@ import { registerProxy } from "./proxy";
 import { registerSse } from "./sse";
 import { registerRendererStore } from "./rendererStore";
 import { registerStatic } from "./static";
+import { registerPeach } from "./peach";
 
 export function registerAll(context: ApiContext): void {
   registerStatic(context);
@@ -25,6 +26,7 @@ export function registerAll(context: ApiContext): void {
   registerShortcuts(context);
   registerPlugins(context);
   registerProxy(context);
+  registerPeach(context);
   registerRendererStore(context);
   registerSse(context);
 }

@@ -72,6 +72,7 @@ declare global {
         restartServer: (opts?: { port?: number }) => Promise<{ success: boolean; error?: string }>;
         getSystemLog: (count?: number) => Promise<any>;
         genDiagnosticZip: () => Promise<any>;
+        exportSupportLog: (context: unknown) => Promise<{ok:true;name:string;path:string;count:number;previous:string}|{ok:false;code:string}>;
         showItemInFolder: (path: string) => Promise<{ success: boolean; error?: string }>;
         openExternal: (url: string) => Promise<{ success: boolean; error?: string }>;
         getUserDataDir: () => Promise<{ success: boolean; path?: string; error?: string }>;

@@ -183,7 +183,7 @@
         </div>
         <div class="detail-item">
           <span class="label">用户ID:</span>
-          <span class="value">{{ selectedDanmu.userId || '未知' }}</span>
+          <span class="value">{{ Number(selectedDanmu.userId) > 0 ? selectedDanmu.userId : '未知' }}</span>
         </div>
         <div
           v-if="selectedDanmu.content"
@@ -202,7 +202,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, h } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted, h } from 'vue';
 import { useRoute } from 'vue-router';
 import { useRoomStore } from '../stores/room';
 import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next';
@@ -561,7 +561,7 @@ const contentText = (d: any) => {
 const tableColumns = [
   { colKey: 'timestamp', title: '时间', width: 140, cell: (_h: any, { row }: any) => formatTime(row.timestamp) },
   { colKey: 'type', title: '类型', width: 100, cell: (_h: any, { row }: any) => getDanmuTypeText(row.type) },
-  { colKey: 'userName', title: '用户', width: 160, cell: (_h: any, { row }: any) => String(row.userName || row.userId || '') },
+  { colKey: 'userName', title: '用户', width: 160, cell: (_h: any, { row }: any) => String(row.userName || (Number(row.userId) > 0 ? row.userId : '未知用户')) },
   { colKey: 'content', title: '内容', width: 220, ellipsis: true, cell: (_h: any, { row }: any) => contentText(row) },
   { colKey: 'ops', title: '操作', width: 80, cell: (_h: any, { row }: any) => h('span', { class: 'ops-icon', title: '查看详情', onClick: () => showDanmuDetails(row) }, '🔍') }
 ];
@@ -584,6 +584,8 @@ watch(() => route.params.roomId, (roomId) => {
 
  
 
+let peachEventHandler: ((msg: any) => void) | null = null;
+
 // 生命周期
 onMounted(async () => {
   await loadHistoricalRooms();
@@ -592,6 +594,37 @@ onMounted(async () => {
   if (!selectedRoomId.value && historicalRooms.value.length > 0) {
     selectedRoomId.value = historicalRooms.value[0].roomId;
     await switchRoom(selectedRoomId.value);
+  }
+
+  peachEventHandler = async (msg: any) => {
+    try {
+      if (msg?.raw?.peachSource !== 'homepage_gift_message') return;
+      const roomId = String(msg?.room_id || '');
+      if (!roomId) return;
+      if (!historicalRooms.value.some((r) => String(r.roomId) === roomId)) {
+        await loadHistoricalRooms();
+      }
+      if (!selectedRoomId.value) {
+        selectedRoomId.value = roomId;
+        await switchRoom(roomId);
+        return;
+      }
+      if (String(selectedRoomId.value) === roomId) {
+        await loadAvailableDates(roomId);
+        const allowsGift = formData.value.types.length === 0 || formData.value.types.includes('gift');
+        if (allowsGift && currentPage.value === 1 && !loadingDanmu.value) {
+          await loadHistoricalDanmu(roomId, 1);
+        }
+      }
+    } catch {}
+  };
+  (window as any).electronApi?.on?.('room.event', peachEventHandler);
+});
+
+onUnmounted(() => {
+  if (peachEventHandler) {
+    try { (window as any).electronApi?.off?.('room.event', peachEventHandler); } catch {}
+    peachEventHandler = null;
   }
 });
 

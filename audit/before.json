@@ -1,0 +1,222 @@
+{
+  "scope": "npm lock registry packages only",
+  "records": 234594,
+  "maxModified": "2026-12-19T01:15:04.450542202Z",
+  "sha256": "5e0a8ed3d3238719ef2046ff8f4b889d0f1c6f7429235301caee05872dba87cb",
+  "nameVersions": 584,
+  "evaluated": 1376,
+  "unresolved": [],
+  "hits": [
+    {
+      "id": "GHSA-25mm-r35j-6hgm",
+      "name": "tar",
+      "scope": "runtime",
+      "version": "7.5.24",
+      "severity": "HIGH"
+    },
+    {
+      "id": "GHSA-343g-5v7x-x325",
+      "name": "tar",
+      "scope": "runtime",
+      "version": "7.5.24",
+      "severity": "HIGH"
+    },
+    {
+      "id": "GHSA-3wwj-8j6r-q339",
+      "name": "tar",
+      "scope": "runtime",
+      "version": "7.5.24",
+      "severity": "HIGH"
+    },
+    {
+      "id": "GHSA-4pf9-5fpx-xmr6",
+      "name": "tar",
+      "scope": "runtime",
+      "version": "7.5.24",
+      "severity": "HIGH"
+    },
+    {
+      "id": "GHSA-5qxq-cgm8-6j7r",
+      "name": "tar",
+      "scope": "runtime",
+      "version": "7.5.24",
+      "severity": "HIGH"
+    },
+    {
+      "id": "GHSA-6g55-p6wh-862q",
+      "name": "postcss",
+      "scope": "dev",
+      "version": "7.0.39",
+      "severity": "HIGH"
+    },
+    {
+      "id": "GHSA-6wwr-g865-f46r",
+      "name": "tar",
+      "scope": "runtime",
+      "version": "7.5.24",
+      "severity": "HIGH"
+    },
+    {
+      "id": "GHSA-72fp-85cc-g945",
+      "name": "tar",
+      "scope": "runtime",
+      "version": "7.5.24",
+      "severity": "HIGH"
+    },
+    {
+      "id": "GHSA-7c32-79xj-j3jp",
+      "name": "tar",
+      "scope": "runtime",
+      "version": "7.5.24",
+      "severity": "HIGH"
+    },
+    {
+      "id": "GHSA-7fh5-64p2-3v2j",
+      "name": "postcss",
+      "scope": "dev",
+      "version": "7.0.39",
+      "severity": "MODERATE"
+    },
+    {
+      "id": "GHSA-9239-v992-p74f",
+      "name": "tar",
+      "scope": "runtime",
+      "version": "7.5.24",
+      "severity": "HIGH"
+    },
+    {
+      "id": "GHSA-98v3-7xjr-fg83",
+      "name": "tar",
+      "scope": "runtime",
+      "version": "7.5.24",
+      "severity": "HIGH"
+    },
+    {
+      "id": "GHSA-9hmx-4f52-v64x",
+      "name": "tar",
+      "scope": "runtime",
+      "version": "7.5.24",
+      "severity": "HIGH"
+    },
+    {
+      "id": "GHSA-c859-jr93-m5j4",
+      "name": "minimatch",
+      "scope": "runtime",
+      "version": "10.2.6",
+      "severity": "MODERATE"
+    },
+    {
+      "id": "GHSA-ffhw-4r4q-5cwv",
+      "name": "tar",
+      "scope": "runtime",
+      "version": "7.5.24",
+      "severity": "HIGH"
+    },
+    {
+      "id": "GHSA-fxqj-rqcc-2cmp",
+      "name": "postcss",
+      "scope": "dev",
+      "version": "7.0.39",
+      "severity": "MODERATE"
+    },
+    {
+      "id": "GHSA-g3ch-rx76-35fx",
+      "name": "vue-template-compiler",
+      "scope": "dev",
+      "version": "2.7.16",
+      "severity": "MODERATE"
+    },
+    {
+      "id": "GHSA-g3hv-75wg-m249",
+      "name": "minimatch",
+      "scope": "runtime",
+      "version": "10.2.6",
+      "severity": "MODERATE"
+    },
+    {
+      "id": "GHSA-gvrf-jx37-rjv5",
+      "name": "tar",
+      "scope": "runtime",
+      "version": "7.5.24",
+      "severity": "HIGH"
+    },
+    {
+      "id": "GHSA-hqgx-p3r3-2cfg",
+      "name": "tar",
+      "scope": "runtime",
+      "version": "7.5.24",
+      "severity": "HIGH"
+    },
+    {
+      "id": "GHSA-jmj2-9c5q-vw73",
+      "name": "tar",
+      "scope": "runtime",
+      "version": "7.5.24",
+      "severity": "HIGH"
+    },
+    {
+      "id": "GHSA-mhqm-9wj8-w7r4",
+      "name": "tar",
+      "scope": "runtime",
+      "version": "7.5.24",
+      "severity": "HIGH"
+    },
+    {
+      "id": "GHSA-mpg7-vg3p-wc3m",
+      "name": "tar",
+      "scope": "runtime",
+      "version": "7.5.24",
+      "severity": "HIGH"
+    },
+    {
+      "id": "GHSA-p96f-8xj2-g85p",
+      "name": "tar",
+      "scope": "runtime",
+      "version": "7.5.24",
+      "severity": "MODERATE"
+    },
+    {
+      "id": "GHSA-qv2w-fc3h-pm27",
+      "name": "tar",
+      "scope": "runtime",
+      "version": "7.5.24",
+      "severity": "HIGH"
+    },
+    {
+      "id": "GHSA-qx2v-qp2m-jg93",
+      "name": "postcss",
+      "scope": "dev",
+      "version": "7.0.39",
+      "severity": "MODERATE"
+    },
+    {
+      "id": "GHSA-r28c-9q8g-f849",
+      "name": "postcss",
+      "scope": "dev",
+      "version": "7.0.39",
+      "severity": "HIGH"
+    },
+    {
+      "id": "GHSA-rgjp-p5j7-w36x",
+      "name": "tar",
+      "scope": "runtime",
+      "version": "7.5.24",
+      "severity": "HIGH"
+    },
+    {
+      "id": "GHSA-wpwg-r92p-fjjh",
+      "name": "tar",
+      "scope": "runtime",
+      "version": "7.5.24",
+      "severity": "HIGH"
+    },
+    {
+      "id": "GHSA-xm6h-2993-3ch9",
+      "name": "tar",
+      "scope": "runtime",
+      "version": "7.5.24",
+      "severity": "HIGH"
+    }
+  ],
+  "baselineR2LockSHA256": "b5dd1b6c84384977c80a24e69a95ef8205588a5f649d7790c365bcd3cec03182"
+}

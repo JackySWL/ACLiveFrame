@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128">
+<title>羽化登仙 · 丹顶鹤与紫气流云</title>
+<defs>
+ <linearGradient id="g" x2=".1" y2="1"><stop stop-color="#fffbce"/><stop offset=".32" stop-color="#ffc04d"/><stop offset=".58" stop-color="#fff3ae"/><stop offset="1" stop-color="#f49a28"/></linearGradient>
+ <linearGradient id="v" x2=".5" y2="1"><stop stop-color="#472093"/><stop offset=".54" stop-color="#9767e8"/><stop offset="1" stop-color="#ff88c1"/></linearGradient>
+ <linearGradient id="w" x2=".33" y2="1"><stop stop-color="#fffef5"/><stop offset=".6" stop-color="#fff0df"/><stop offset="1" stop-color="#bea0fc"/></linearGradient>
+ <linearGradient id="p" x2=".8" y2=".66"><stop stop-color="#ffd5b4"/><stop offset="1" stop-color="#ff4d93"/></linearGradient>
+ <linearGradient id="n" x2=".75" y2="1"><stop stop-color="#fffcb5"/><stop offset="1" stop-color="#ff9838"/></linearGradient>
+ <path id="star" d="M0-12Q1-2 10 0Q2 1 0 12Q-1 1-10 0Q-2-2 0-12"/>
+ <path id="wing" d="M32 85C25 57 16 53 5 29Q23 35 28 43L22 20Q50 40 50 59Q53 72 48 82Z"/>
+ <path id="plume" d="M26 95Q14 81 6 63Q19 64 29 75Q21 60 23 52Q43 63 43 87"/>
+</defs>
+<g stroke-linejoin="round" stroke-linecap="round">
+ <path d="M64 6L76 17Q102 18 110 47L120 57L112 76Q107 102 78 107L64 123L50 107Q21 104 15 78L8 59L19 46Q24 21 52 17Z" fill="url(#g)" stroke="#603569" stroke-width="3.8"/>
+ <circle cx="64" cy="62" r="43.5" fill="url(#v)" stroke="#a25f52" stroke-width="2.1"/>
+ <circle cx="64" cy="62" r="36" stroke="#ffdbb8" stroke-width="1.4" fill="none" opacity=".83"/>
+ <circle cx="78" cy="48" r="21" fill="url(#n)"/>
+ <path d="M64 2L72 14L64 25L56 14Z" fill="url(#n)" stroke="#a05b5b" stroke-width="2"/><path d="M64 9L67 14L64 19L61 14Z" fill="#fffef2"/>
+ <use href="#wing" fill="url(#g)" stroke="#68416c" stroke-width="3.4"/>
+ <use href="#wing" fill="url(#g)" stroke="#68416c" stroke-width="3.4" transform="translate(128 0)scale(-1 1)"/>
+ <use href="#plume" fill="url(#p)" stroke="#7e3e73" stroke-width="2.8"/>
+ <use href="#plume" fill="url(#p)" stroke="#7e3e73" stroke-width="2.8" transform="translate(128 0)scale(-1 1)"/>
+ <path d="M74 78Q91 58 110 58L99 68L109 65Q107 78 74 84" fill="#c4a1f7" stroke="#643988" stroke-width="3"/>
+ <path d="M37 89Q18 81 25 72Q29 66 39 69Q33 59 44 53Q58 47 62 62Q58 55 50 62Q46 70 52 75" fill="url(#w)" stroke="#89528d" stroke-width="3"/>
+ <path d="M41 66Q37 57 47 56" stroke="#fffbea" stroke-width="2.5" fill="none"/>
+ <path d="M70 70C57 51 63 34 79 31Q90 28 95 38L94 43Q90 48 83 48C73 50 79 56 88 64Q102 80 82 92Q65 103 45 89L25 105L32 88L23 89Q33 72 52 71Z" fill="url(#w)" stroke="#4f356a" stroke-width="3.5"/>
+ <path d="M69 58Q60 40 80 34Q70 40 73 48Z" fill="#473265"/>
+ <path d="M71 36Q83 22 94 36L95 39Q86 33 71 36" fill="#f13c54" stroke="#702c58" stroke-width="1.25"/>
+ <circle cx="86.3" cy="40.2" r="2.15" fill="#443054"/>
+ <path d="M93 38L113 43L93 45Z" fill="#ffb945" stroke="#633454" stroke-width="2"/>
+ <path d="M28 87L49 82L31 99L35 87Z" fill="#432972"/>
+ <path d="M78 73Q63 65 58 47Q56 31 32 17C31 39 35 57 48 63L39 61Q44 70 57 72L49 79L64 77L59 84Z" fill="url(#w)" stroke="#653d80" stroke-width="3.4"/>
+ <path d="M34 22Q34 45 44 51Q39 39 40 34L47 39Q44 30 34 22" fill="#583475"/>
+ <path d="M46 43Q46 54 55 60M50 39Q54 56 65 66" stroke="#d9b8f9" fill="none" stroke-width="3"/>
+ <path d="M31 100Q12 105 6 96Q2 89 8 86Q16 81 19 89Q18 79 30 78Q38 78 41 87L52 91L65 100Q45 107 31 100Z" fill="url(#w)" stroke="#83457c" stroke-width="3"/>
+ <path d="M98 100Q119 101 122 89Q122 78 110 80Q107 68 97 74Q90 77 94 83Q86 78 80 86Q76 98 62 101Z" fill="url(#w)" stroke="#83457c" stroke-width="3"/>
+ <path d="M20 91Q26 84 32 92M109 86Q107 94 100 90" fill="none" stroke="#ab79d6" stroke-width="2.6"/>
+ <path d="M64 112Q45 103 43 89Q56 88 64 99Q75 88 86 89Q81 104 64 112" fill="#9951da" stroke="#804685" stroke-width="2.3"/>
+ <path d="M64 83C47 86 44 105 64 111C84 105 82 90 71 88Q67 87 64 83Z" fill="url(#p)" stroke="#85406c" stroke-width="3"/>
+ <path d="M57 95Q58 91 63 91M65 104L68 100" stroke="#fffbd2" stroke-width="3.6" fill="none"/>
+ <g fill="#fff9b2" stroke="#bd754f" stroke-width="1.1"><use href="#star" transform="translate(25 52) scale(1.06)"/><use href="#star" transform="translate(96 26)scale(1.16)"/><use href="#star" transform="translate(85 106)scale(.75)"/><use href="#star" transform="translate(115 58) scale(.7)"/></g>
+</g></svg>

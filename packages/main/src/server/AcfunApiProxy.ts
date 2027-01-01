@@ -22,6 +22,7 @@ export class AcfunApiProxy {
   private pluginManager?: IPluginManager;
   private dataManager = DataManager.getInstance();
   private roomManager?: RoomManager;
+  private startingLive = false;
   private static readonly STREAM_STATUS_TTL_MS = 3000;
   private streamStatusCache = new Map<string, { ts: number; resp: ApiResponse }>();
   private streamStatusInFlight = new Map<string, Promise<ApiResponse>>();
@@ -788,16 +789,7 @@ export class AcfunApiProxy {
                 const cached = await inflight;
                 return { ...cached };
               }
-              try {
-                const cookiesCount = Array.isArray(tokenInfo.tokenInfo.cookies) ? tokenInfo.tokenInfo.cookies.length : 0;
-                console.debug('[AcfunApiProxy][stream-status] token ok', {
-                  userID: tokenInfo.tokenInfo.userID,
-                  deviceID: tokenInfo.tokenInfo.deviceID,
-                  cookiesCount
-                });
-              } catch {}
-              
-            const p = (async () => {
+              const p = (async () => {
                 const upstream = await this.acfunApi.live.getLiveStreamStatus();
                 const err = upstream.error || '';
                 if (!upstream.success) {
@@ -832,17 +824,9 @@ export class AcfunApiProxy {
               })();
               this.streamStatusInFlight.set(cacheKey, p);
               const result = await p;
-              try {
-                console.debug('[AcfunApiProxy][stream-status] upstream resp', {
-                  success: result.success,
-                  error: result.error,
-                  data: result.data ? {
-                    liveID: (result.data as any).liveID,
-                    streamName: (result.data as any).streamName,
-                    title: (result.data as any).title
-                  } : null
-                });
-              } catch {}
+              if (this.streamStatusInFlight.get(cacheKey) !== p) {
+                return { success: false, error: '直播状态已更改，请刷新', code: 409 };
+              }
               if (!result.success && cachedEntry) {
                 this.streamStatusInFlight.delete(cacheKey);
                 const stale = { ...cachedEntry.resp } as any;
@@ -998,54 +982,36 @@ export class AcfunApiProxy {
               };
             }
 
-            try {
-              const preview = typeof coverFile === 'string' ? coverFile.slice(0, 32) : '';
-              console.log('[AcfunApiProxy][START] params:', {
-                title,
-                streamName,
-                portrait: !!portrait,
-                panoramic: !!panoramic,
-                categoryID,
-                subCategoryID,
-              });
-              console.log('[AcfunApiProxy][START] coverFile meta:', {
-                type: typeof coverFile,
-                length: typeof coverFile === 'string' ? coverFile.length : 0,
-                head: preview,
-                isDataUri: typeof coverFile === 'string' && /^data:image\//i.test(coverFile),
-                isHttp: typeof coverFile === 'string' && /^https?:\/\//i.test(coverFile),
-              });
-              if (typeof coverFile === 'string' && /^data:image\//i.test(coverFile) && !/^data:image\/jpeg/i.test(coverFile)) {
-                return { success: false, error: '仅支持JPG封面', code: 400 };
-              }
-              if (typeof coverFile === 'string' && /^https?:\/\//i.test(coverFile)) {
-                const lower = coverFile.toLowerCase();
-                const isJpg = /\.jpe?g(\?.*)?$/.test(lower);
-                if (!isJpg) return { success: false, error: '仅支持JPG封面', code: 400 };
-              }
-            } catch {}
-
-            const result = await this.acfunApi.live.startLiveStream(
-              title,
-              coverFile || '',
-              streamName,
-              portrait || false,
-              panoramic || false,
-              categoryID,
-              subCategoryID
-            );
-            if (result && result.success) {
-              const liveId = (result.data as any)?.liveID || '';
-              this.broadcast('room', 'live-start', { title, streamName, ts: Date.now(), liveId });
-              // Also publish renderer event for live start
-              this.broadcast('renderer', 'live-start', { liveId, roomId: '' }); // roomId is not available here
+            // Do not log the title, stream name or any part of the cover.
+            if (typeof coverFile === 'string' && (
+              (/^data:image\//i.test(coverFile) && !/^data:image\/jpeg;base64,/i.test(coverFile)) ||
+              (/^https?:\/\//i.test(coverFile) && !/\.jpe?g(\?.*)?$/i.test(coverFile))
+            )) return { success: false, error: '仅支持JPG封面', code: 400 };
+            if (this.startingLive) {
+              return { success: false, error: '上一笔开播请求仍在确认中，请勿重复操作', code: 409 };
             }
-            return {
-              success: result.success,
-              data: result.data,
-              error: result.error,
-              code: result.success ? 200 : 400
-            };
+            this.startingLive = true;
+            try {
+              const result = await this.acfunApi.live.startLiveStream(
+                title, coverFile || '', streamName, !!portrait, !!panoramic, categoryID, subCategoryID
+              );
+              const liveId = result?.data?.liveID;
+              if (!result?.success || !liveId) {
+                return { success: false, error: result?.error || '未确认直播场次，请核对 A 站状态', code: 400 };
+              }
+              // Reconciliation found an existing room, not a new event to replay to plugins.
+              if (!result.data.recovered) {
+                this.broadcast('room', 'live-start', { title, streamName, ts: Date.now(), liveId });
+                this.broadcast('renderer', 'live-start', { liveId, roomId: '' });
+              }
+              return { success: true, data: result.data, code: 200 };
+            } catch {
+              return { success: false, error: '开播结果未确认，请先核对 A 站直播状态', code: 502 };
+            } finally {
+              this.startingLive = false;
+              this.streamStatusInFlight.clear();
+              this.streamStatusCache.clear();
+            }
           }
           break;
 
@@ -1669,7 +1635,7 @@ export class AcfunApiProxy {
               };
             }
 
-            const result = await this.acfunApi.badge.getBadgeRank(uperID);
+            const result = await this.tokenManager.getBadgeRank(uperID);
             return {
               success: result.success,
               data: result.data,

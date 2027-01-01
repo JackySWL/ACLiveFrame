@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128">
+<title>侠骨柔情 · 青锋与桃花</title>
+<defs>
+ <linearGradient id="g" x2=".34" y2=".95"><stop stop-color="#fffaaf"/><stop offset=".22" stop-color="#ffcd61"/><stop offset=".5" stop-color="#fff3a2"/><stop offset=".84" stop-color="#e7a034"/><stop offset="1" stop-color="#fff095"/></linearGradient>
+ <linearGradient id="j" x2=".36" y2="1"><stop stop-color="#3bfade"/><stop offset=".45" stop-color="#0ca794"/><stop offset="1" stop-color="#073553"/></linearGradient>
+ <linearGradient id="w" x2=".8" y2=".85"><stop stop-color="#e5fff0"/><stop offset=".5" stop-color="#8effec"/><stop offset="1" stop-color="#0bbda4"/></linearGradient>
+ <linearGradient id="r" x2=".27" y2="1"><stop stop-color="#ffcfac"/><stop offset=".45" stop-color="#ff7780"/><stop offset="1" stop-color="#d4315f"/></linearGradient>
+ <radialGradient id="a"><stop stop-color="#fff2c0"/><stop offset="1" stop-color="#ff7e9c"/></radialGradient>
+ <path id="p" d="M0 0C-17-11-8-21-2-17L0-14L3-17C12-18 13-8 0 0Z"/>
+ <g id="f" fill="url(#a)" stroke="#983958" stroke-width="1.45" stroke-linejoin="round"><use href="#p"/><use href="#p" transform="rotate(72)"/><use href="#p" transform="rotate(144)"/><use href="#p" transform="rotate(216)"/><use href="#p" transform="rotate(288)"/><circle r="6" fill="#ffba32"/><circle r="3" fill="#fff5ac" stroke="none"/></g>
+ <path id="s" d="M0-11Q1-1 9 0Q1 1 0 11Q-1 1-9 0Q-1-1 0-11"/>
+</defs>
+<g stroke-linejoin="round" stroke-linecap="round">
+ <path d="M8 48L20 24L51 19L68 6L89 16L93 27L112 36L119 69L105 91L103 103L76 110L60 121L42 109L23 107L17 83L6 71Z" fill="url(#g)" stroke="#443452" stroke-width="3.5"/>
+ <path d="M15 48L25 30L54 25L68 14L84 22L89 33L106 41L112 67L100 87L97 98L73 104L60 113L44 103L28 101L23 80L12 68Z" fill="url(#j)" stroke="#946233" stroke-width="2"/>
+ <circle cx="61" cy="62" r="38" fill="#07516a" stroke="#8dedd8" stroke-width="1.4"/>
+ <circle cx="61" cy="62" r="30" fill="#1d8996"/>
+ <path d="M27 60L47 31L58 47L67 35L97 67L73 78L43 76Z" fill="#45d8ba" opacity=".8"/>
+ <path d="M38 44L47 31L57 45L49 40L47 45L46 39Z" fill="#b4fee1"/>
+ <path d="M51 88C35 83 28 86 14 78Q24 94 43 93Q24 102 19 117Q39 114 52 99Q44 115 48 122Q65 113 65 92Z" fill="url(#w)" stroke="#05435a" stroke-width="3"/>
+ <path d="M99 29C93 38 117 39 117 51C119 70 96 70 102 87L114 101L105 97L106 110Q78 88 96 64C109 48 90 50 88 37Z" fill="url(#r)" stroke="#732c54" stroke-width="3.2"/>
+ <path d="M110 46Q119 55 106 67" stroke="#ffd29c" stroke-width="3" fill="none"/>
+ <g transform="rotate(43 64 64)">
+  <path d="M51 39L53 96L64 129L75 96L77 39Z" fill="url(#w)" stroke="#154463" stroke-width="4"/>
+  <path d="M53 40L55 95L64 124L64 39Z" fill="#fffdec"/>
+  <path d="M64 46V115L68 91L70 49Z" fill="#139baa"/>
+  <path d="M62 50L61 92" stroke="#a4eeef" stroke-width="1.7"/>
+  <rect x="58" y="-3" width="12" height="37" rx="4" stroke="#39284b" stroke-width="3" fill="#215975"/>
+  <path d="M59 3L69 9L59 16L69 22L60 28" stroke="#9bf7cf" stroke-width="3.6" fill="none"/>
+  <path d="M54 -5L64 -11L74 -5L69 3H59Z" fill="url(#g)" stroke="#533749" stroke-width="2.7"/>
+  <path d="M31 18Q39 29 55 26L64 19L73 26Q88 29 97 18C98 29 91 38 77 39Q67 44 64 53Q61 44 51 39Q30 38 31 18Z" fill="url(#g)" stroke="#77494a" stroke-width="3.3"/>
+  <path d="M41 30L53 34M87 30L75 34" stroke="#fffae1" stroke-width="2.2"/>
+  <path d="M64 24L74 32L64 45L54 32Z" fill="#ed4868" stroke="#9c4154" stroke-width="2"/><path d="M60 31L65 27L68 30L63 34Z" fill="#fffadb"/>
+ </g>
+ <path d="M91 82C94 69 111 69 120 70C115 79 111 85 93 85M88 92C98 93 100 106 98 115Q77 106 81 94" fill="url(#w)" stroke="#164558" stroke-width="3"/>
+ <use href="#f" transform="translate(84 86) rotate(14)scale(1.19)"/>
+ <use href="#f" transform="translate(63 100) rotate(-19)scale(.6)"/>
+ <path d="M19 69Q3 51 16 35Q21 47 19 69M24 59Q19 35 39 18Q40 37 24 59" fill="#63dfb0" stroke="#125a66" stroke-width="2.7"/>
+ <g fill="#fff5a8" stroke="#b27a36" stroke-width=".9"><use href="#s" transform="translate(30 54)scale(1.4)"/><use href="#s" transform="translate(61 14)scale(.75)"/><use href="#s" transform="translate(104 82) scale(.66)"/></g>
+</g></svg>

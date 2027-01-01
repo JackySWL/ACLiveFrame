@@ -1,26 +1,7 @@
+import {updateScreen,rememberUiFailure} from './stores/health'
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
-// 按需导入常用的TDesign组件
-import {
-  Button as TButton,
-  Input as TInput,
-  Form as TForm,
-  FormItem as TFormItem,
-  Select as TSelect,
-  Option as TOption,
-  Dialog as TDialog,
-  Card as TCard,
-  Row as TRow,
-  Col as TCol,
-  Divider as TDivider,
-  Tag as TTag,
-  Typography as TTypography,
-  Table as TTable,
-  Pagination as TPagination,
-  Loading as TLoading,
-  MessagePlugin,
-  DialogPlugin
-} from 'tdesign-vue-next';
+import TDesign, { MessagePlugin, DialogPlugin } from 'tdesign-vue-next';
 
 // 导入基础样式
 import 'tdesign-vue-next/es/style/index.css';
@@ -29,7 +10,7 @@ import './style.css';
 import App from './App.vue';
 import router from './router';
 import { reportReadonlyUpdate } from './utils/readonlyReporter'
-import { Icon as TIcon } from 'tdesign-icons-vue-next';
+import TIcon from './components/LocalIcon';
 import GlobalPopup from './services/globalPopup';
 import { usePluginStore } from './stores/plugin';
 
@@ -37,25 +18,11 @@ const app = createApp(App);
 const pinia = createPinia();
 
 app.use(pinia);
+router.afterEach((to,_from,failure)=>{if(!failure)updateScreen(to.path,to.query.tab)})
+window.addEventListener('error',event=>rememberUiFailure(event.error))
+window.addEventListener('unhandledrejection',event=>rememberUiFailure(event.reason))
 app.use(router);
-
-// 注册常用的TDesign组件
-app.component('t-button', TButton);
-app.component('t-input', TInput);
-app.component('t-form', TForm);
-app.component('t-form-item', TFormItem);
-app.component('t-select', TSelect);
-app.component('t-option', TOption);
-app.component('t-dialog', TDialog);
-app.component('t-card', TCard);
-app.component('t-row', TRow);
-app.component('t-col', TCol);
-app.component('t-divider', TDivider);
-app.component('t-tag', TTag);
-app.component('t-typography', TTypography);
-app.component('t-table', TTable);
-app.component('t-pagination', TPagination);
-app.component('t-loading', TLoading);
+app.use(TDesign);
 app.component('t-icon', TIcon);
 
 // 全局注册插件

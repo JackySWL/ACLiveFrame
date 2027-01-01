@@ -1,6 +1,18 @@
 import * as sqlite3 from 'sqlite3';
 
 export async function createDanmuSchema(db: sqlite3.Database): Promise<void> {
+  await run(db, 'SAVEPOINT danmu_schema');
+  try {
+    await migrateDanmuSchema(db);
+    await run(db, 'RELEASE danmu_schema');
+  } catch (error) {
+    await run(db, 'ROLLBACK TO danmu_schema');
+    await run(db, 'RELEASE danmu_schema');
+    throw error;
+  }
+}
+
+async function migrateDanmuSchema(db: sqlite3.Database): Promise<void> {
   await run(db, `
     CREATE TABLE IF NOT EXISTS users (
       user_id INTEGER PRIMARY KEY,
@@ -28,10 +40,6 @@ export async function createDanmuSchema(db: sqlite3.Database): Promise<void> {
       CONSTRAINT uniq_action UNIQUE (live_id, user_id, action_type, send_time, content)
     );
   `);
-  await run(db, `CREATE INDEX IF NOT EXISTS idx_actions_live_type ON live_actions(live_id, action_type);`);
-  await run(db, `CREATE INDEX IF NOT EXISTS idx_actions_user ON live_actions(user_id);`);
-  await run(db, `CREATE INDEX IF NOT EXISTS idx_actions_liver ON live_actions(liver_id);`);
-  await run(db, `CREATE INDEX IF NOT EXISTS idx_actions_liver_type ON live_actions(liver_id, action_type);`);
   await run(db, `
     CREATE TABLE IF NOT EXISTS live_states (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -44,7 +52,6 @@ export async function createDanmuSchema(db: sqlite3.Database): Promise<void> {
       raw_data TEXT
     );
   `);
-  await run(db, `CREATE INDEX IF NOT EXISTS idx_states_liver ON live_states(liver_id);`);
 
   await run(db, `
     CREATE TABLE IF NOT EXISTS live_gifts (
@@ -64,17 +71,15 @@ export async function createDanmuSchema(db: sqlite3.Database): Promise<void> {
       pay_wallet_type INTEGER,
       can_combo INTEGER,
       can_draw INTEGER,
+      club_excluded INTEGER,
       CONSTRAINT uniq_gift_action UNIQUE (action_id)
     );
   `);
-  await run(db, `CREATE INDEX IF NOT EXISTS idx_gifts_live ON live_gifts(live_id);`);
-  await run(db, `CREATE INDEX IF NOT EXISTS idx_gifts_user ON live_gifts(user_id);`);
-  await run(db, `CREATE INDEX IF NOT EXISTS idx_gifts_combo_id ON live_gifts(combo_id);`);
 
   const hasColumn = async (table: string, column: string): Promise<boolean> => {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       db.all(`PRAGMA table_info(${table})`, [], (err, rows: any[]) => {
-        if (err) return resolve(false);
+        if (err) return reject(err);
         resolve(rows.some(r => String(r.name).toLowerCase() === column.toLowerCase()));
       });
     });
@@ -87,6 +92,10 @@ export async function createDanmuSchema(db: sqlite3.Database): Promise<void> {
     await run(db, `ALTER TABLE live_states ADD COLUMN liver_id TEXT`);
   }
 
+  const migrateGiftOwner = !(await hasColumn('live_gifts', 'liver_id'));
+  if (migrateGiftOwner) {
+    await run(db, 'ALTER TABLE live_gifts ADD COLUMN liver_id TEXT');
+  }
   if (!(await hasColumn('users', 'raw_json'))) {
     await run(db, `ALTER TABLE users ADD COLUMN raw_json TEXT`);
   }
@@ -113,10 +122,6 @@ export async function createDanmuSchema(db: sqlite3.Database): Promise<void> {
     `);
     await run(db, `DROP TABLE live_actions;`);
     await run(db, `ALTER TABLE live_actions_new RENAME TO live_actions;`);
-    await run(db, `CREATE INDEX IF NOT EXISTS idx_actions_live_type ON live_actions(live_id, action_type);`);
-    await run(db, `CREATE INDEX IF NOT EXISTS idx_actions_user ON live_actions(user_id);`);
-    await run(db, `CREATE INDEX IF NOT EXISTS idx_actions_liver ON live_actions(liver_id);`);
-    await run(db, `CREATE INDEX IF NOT EXISTS idx_actions_liver_type ON live_actions(liver_id, action_type);`);
   }
 
   if (await hasColumn('live_gifts', 'extra_json')) {
@@ -147,11 +152,28 @@ export async function createDanmuSchema(db: sqlite3.Database): Promise<void> {
     `);
     await run(db, `DROP TABLE live_gifts;`);
     await run(db, `ALTER TABLE live_gifts_new RENAME TO live_gifts;`);
-    await run(db, `CREATE INDEX IF NOT EXISTS idx_gifts_live ON live_gifts(live_id);`);
-    await run(db, `CREATE INDEX IF NOT EXISTS idx_gifts_user ON live_gifts(user_id);`);
-    await run(db, `CREATE INDEX IF NOT EXISTS idx_gifts_combo_id ON live_gifts(combo_id);`);
   }
 
+  // Indexes must follow column upgrades and legacy table replacements.
+  if (!(await hasColumn('live_gifts', 'club_excluded'))) {
+    await run(db, 'ALTER TABLE live_gifts ADD COLUMN club_excluded INTEGER');
+  }
+  if (await hasColumn('live_gifts', 'send_time')) {
+    await run(db, 'CREATE INDEX IF NOT EXISTS idx_gifts_owner_time ON live_gifts(liver_id,send_time)');
+  }
+  await run(db, `CREATE INDEX IF NOT EXISTS idx_actions_live_type ON live_actions(live_id, action_type);`);
+  await run(db, `CREATE INDEX IF NOT EXISTS idx_actions_user ON live_actions(user_id);`);
+  await run(db, `CREATE INDEX IF NOT EXISTS idx_actions_liver ON live_actions(liver_id);`);
+  await run(db, `CREATE INDEX IF NOT EXISTS idx_actions_liver_type ON live_actions(liver_id, action_type);`);
+  await run(db, `CREATE INDEX IF NOT EXISTS idx_states_liver ON live_states(liver_id);`);
+  await run(db, `CREATE INDEX IF NOT EXISTS idx_gifts_live ON live_gifts(live_id);`);
+  await run(db, `CREATE INDEX IF NOT EXISTS idx_gifts_user ON live_gifts(user_id);`);
+  await run(db, `CREATE INDEX IF NOT EXISTS idx_gifts_combo_id ON live_gifts(combo_id);`);
+  await run(db, 'CREATE INDEX IF NOT EXISTS idx_states_stream_time ON live_states(live_id, state_type, report_time DESC)');
+  if (migrateGiftOwner) {
+    await run(db, 'UPDATE live_gifts SET liver_id = (SELECT liver_id FROM live_actions WHERE id = live_gifts.action_id) WHERE liver_id IS NULL');
+  }
+  if (!(await hasColumn('rooms_meta','streamer_user_id'))) return;
   await run(db, `
     UPDATE live_actions AS a
     SET liver_id = (
@@ -166,6 +188,9 @@ export async function createDanmuSchema(db: sqlite3.Database): Promise<void> {
     )
     WHERE liver_id IS NULL
   `);
+  if (migrateGiftOwner) {
+    await run(db, 'UPDATE live_gifts SET liver_id = (SELECT streamer_user_id FROM rooms_meta WHERE live_id = live_gifts.live_id) WHERE liver_id IS NULL');
+  }
 }
 
 function run(db: sqlite3.Database, sql: string, params: any[] = []): Promise<void> {
@@ -174,74 +199,93 @@ function run(db: sqlite3.Database, sql: string, params: any[] = []): Promise<voi
   });
 }
 
+// Preserve the decision with the receipt. The sender's latest public profile
+// cannot tell us whether this particular gift was anonymous or a rehearsal.
+function excludedFromClub(evt: any): boolean {
+  if (!evt) return false;
+  const info=evt.danmuInfo;
+  return !!(evt.clubExcluded || evt.synthetic || evt.isTest || evt.isHistory || evt.anonymousUser ||
+    evt.userInfo?.anonymousUser || info?.isHistory || info?.anonymousUser || info?.userInfo?.anonymousUser ||
+    /^(?:test|sim):/i.test(evt.messageKey || evt.messageId || evt.messageID || info?.messageId || info?.messageID || evt.actionId || evt.message_id || ''));
+}
+
 export class DanmuSQLiteWriter {
   private db: sqlite3.Database;
+  private nextSample = new Map<string, number>();
+  private profiles = new Map<number,{at:number,signature:string,pending:Promise<void>}>();
+  private lastProfileWarning = 0;
   constructor(db: sqlite3.Database) { this.db = db; }
   async handleNormalized(liveId: string, event: any, liverId?: string): Promise<void> {
-    console.log(`[DANMU-DB] DanmuSQLiteWriter.handleNormalized - 开始处理标准化事件，类型: ${event?.event_type}, 直播ID: ${liveId}`);
     const t = String(event?.event_type || '').toLowerCase();
     const rawObj: any = event?.raw || {};
-    const isHistory = !!(event?.isHistory || rawObj?.raw?.isHistory);
-    const rawUser = findUserWithMedal(event?.raw ?? event) || null;
-    const userInfo = rawUser ? {
-      userID: Number(rawUser.userID ?? rawUser.userId ?? event?.user_id ?? 0),
-      nickname: String(rawUser.nickname ?? rawUser.name ?? event?.user_name ?? ''),
-      avatar: String(rawUser.avatar ?? ''),
-      medal: {
-        uperID: Number(rawUser.medal?.uperID ?? 0),
-        userID: Number(rawUser.medal?.userID ?? 0),
-        clubName: String(rawUser.medal?.clubName ?? ''),
-        level: Number(rawUser.medal?.level ?? 0)
-      },
-      managerType: Number(rawUser.managerType ?? 0)
-    } : {
-      userID: Number(event?.user_id || 0),
-      nickname: String(event?.user_name || ''),
-      avatar: '',
-      medal: { uperID: 0, userID: 0, clubName: '', level: 0 },
-      managerType: 0
-    };
-    const sendTime = Number(
-      rawObj?.sendTime ?? rawObj?.sendTimeMs ?? rawObj?.danmuInfo?.sendTime ?? event?.ts ?? Date.now()
-    );
+    if (event?.isHistory || rawObj.isHistory || rawObj.danmuInfo?.isHistory || rawObj.raw?.isHistory || rawObj.isTest || t === 'topusers') return;
+    if (['danmaku', 'gift', 'like', 'enter', 'follow', 'richtext', 'joinclub', 'sharelive'].includes(t)) {
+      const rawUser = rawObj.danmuInfo?.userInfo ?? rawObj.userInfo ?? findUserWithMedal(event?.raw ?? event);
+      const userInfo = rawUser ? {
+        userID: Number(rawUser.userID ?? rawUser.userId ?? event?.user_id ?? 0),
+        nickname: String(rawUser.nickname ?? rawUser.name ?? event?.user_name ?? ''),
+        avatar: String(rawUser.avatar ?? ''),
+        medal: {
+          uperID: Number(rawUser.medal?.uperID ?? 0),
+          userID: Number(rawUser.medal?.userID ?? 0),
+          clubName: String(rawUser.medal?.clubName ?? ''),
+          level: Number(rawUser.medal?.level ?? 0)
+        },
+        managerType: Number(rawUser.managerType ?? 0)
+      } : {
+        userID: Number(event?.user_id || 0),
+        nickname: String(event?.user_name || ''),
+        avatar: '',
+        medal: { uperID: 0, userID: 0, clubName: '', level: 0 },
+        managerType: 0
+      };
+      const sendTime = Number(
+        rawObj?.sendTime ?? rawObj?.sendTimeMs ?? rawObj?.danmuInfo?.sendTime ?? event?.ts ?? Date.now()
+      );
 
-    if (t === 'danmaku' || t === 'gift' || t === 'like' || t === 'enter' || t === 'follow') {
-      console.log(`[DANMU-DB] DanmuSQLiteWriter.handleNormalized - 处理用户行为事件: ${t}, 直播ID: ${liveId}`);
-      if (t === 'danmaku' && isHistory) {
-        console.log(`[DANMU-DB] DanmuSQLiteWriter.handleNormalized - 跳过历史弹幕消息`);
-        return;
-      }
       const actionType = (
         t === 'danmaku' ? 'comment' :
         t === 'gift' ? 'gift' :
         t === 'like' ? 'like' :
         t === 'enter' ? 'enterRoom' :
-        t === 'follow' ? 'followAuthor' : 'comment'
+        t === 'follow' ? 'followAuthor' :
+        t === 'richtext' ? 'richText' : t === 'joinclub' ? 'joinClub' : 'shareLive'
       );
       const obj: any = { actionType, danmuInfo: { sendTime, userInfo } };
       if (t === 'danmaku') obj.content = toStr(rawObj?.content ?? event?.content) || '';
-      // 尝试从 raw 提取礼物等细节
+      if (t === 'richtext') obj.segments = rawObj.segments ?? rawObj.richText?.segments;
+      if (t === 'joinclub') obj.fansInfo = rawObj.fansInfo;
+      if (t === 'sharelive') obj.sharePlatform = rawObj.sharePlatform;
       if (t === 'gift' && rawObj) {
-        obj.count = toInt(rawObj?.count);
-        obj.value = toInt(rawObj?.value);
-        obj.giftDetail = rawObj?.giftDetail || null;
+        obj.clubExcluded = excludedFromClub(event) || excludedFromClub(rawObj) || excludedFromClub(rawObj.raw);
+        const gift = rawObj.giftDetail ?? rawObj.gift ?? {};
+        obj.danmuInfo.sendTime = Number(rawObj.danmuInfo?.sendTime || rawObj.sendTimeMs || rawObj.sendTime || event.ts || sendTime);
+        obj.count = Number(rawObj.count ?? rawObj.giftCount ?? gift.count ?? 1);
+        if (!Number.isSafeInteger(obj.count) || obj.count < 1 || obj.count > 1e8) return;
+        obj.giftDetail = { ...gift, payWalletType:gift.payWalletType ?? rawObj.payWalletType, giftID: gift.giftID ?? gift.giftId ?? gift.id ?? rawObj.giftID ?? rawObj.giftId, giftName: gift.giftName || gift.name || rawObj.giftName || (rawObj.peachSource === 'homepage_gift_message' ? '主页桃子' : '礼物') };
+        obj.value = Math.max(0, toInt(rawObj.value ?? (gift.price ?? gift.giftPrice ?? 0) * obj.count));
+        obj.combo = rawObj.combo;
+        obj.comboID = rawObj.comboID ?? rawObj.comboId;
       }
-      if (rawUser) {
-        console.log(`[DANMU-DB] DanmuSQLiteWriter.handleNormalized - 更新用户信息`);
-        await this.upsertUser(userInfo, rawUser);
+      // Test gifts use stable negative sender IDs and must keep their display names.
+      if (Number.isSafeInteger(userInfo.userID) && userInfo.userID !== 0) {
+        try{
+          if(rawUser)await this.upsertUser(userInfo,rawUser);
+          else if(userInfo.nickname)await this.rememberProfile(userInfo.userID,'basic:'+userInfo.nickname,
+            ()=>run(this.db,'INSERT OR IGNORE INTO users(user_id,nickname,updated_at) VALUES (?,?,?)',[userInfo.userID,userInfo.nickname,Date.now()]));
+        }catch{
+          // A damaged profile must not hide the original action.
+          if(Date.now()-this.lastProfileWarning>=10000){this.lastProfileWarning=Date.now();console.warn('观众资料更新失败，继续写入直播事件')}
+        }
       }
-      console.log(`[DANMU-DB] DanmuSQLiteWriter.handleNormalized - 插入动作记录`);
       await this.insertAction(liveId, String(liverId || ''), obj);
-      console.log(`[DANMU-DB] DanmuSQLiteWriter.handleNormalized - 用户行为事件处理完成`);
       return;
     }
 
-    if (t === 'bananacount' || t === 'displayinfo' || t === 'topusers' || t === 'recentcomment' || t === 'redpacklist' || t === 'chatcall' || t === 'chataccept' || t === 'chatready' || t === 'chatend' || t === 'kickedout' || t === 'violationalert' || t === 'managerstate' || t === 'end') {
-      console.log(`[DANMU-DB] DanmuSQLiteWriter.handleNormalized - 处理状态事件: ${t}, 直播ID: ${liveId}`);
+    if (t === 'bananacount' || t === 'displayinfo' || t === 'recentcomment' || t === 'redpacklist' || t === 'chatcall' || t === 'chataccept' || t === 'chatready' || t === 'chatend' || t === 'kickedout' || t === 'violationalert' || t === 'managerstate' || t === 'end') {
       const canon = (
         t === 'bananacount' ? 'bananaCount' :
         t === 'displayinfo' ? 'displayInfo' :
-        t === 'topusers' ? 'topUsers' :
         t === 'recentcomment' ? 'recentComment' :
         t === 'redpacklist' ? 'redpackList' :
         t === 'chatcall' ? 'chatCall' :
@@ -253,16 +297,14 @@ export class DanmuSQLiteWriter {
         t === 'managerstate' ? 'managerState' : 'end'
       );
       const data = event?.raw?.data ?? event?.raw ?? event?.content ?? null;
-      console.log(`[DANMU-DB] DanmuSQLiteWriter.handleNormalized - 插入状态记录`);
       await this.insertState(liveId, String(liverId || ''), canon, data);
-      console.log(`[DANMU-DB] DanmuSQLiteWriter.handleNormalized - 状态事件处理完成`);
       return;
     }
   }
   async handleEvent(liveId: string, liverId: string, evt: any): Promise<void> {
     const isHistory = !!(evt?.isHistory || evt?.raw?.isHistory || evt?.danmuInfo?.isHistory);
+    if (isHistory || evt?.isTest) return;
     if (evt && !evt.actionType && !evt.type && evt.sendTime != null && evt.userInfo) {
-      if (isHistory) { return; }
       const asComment = {
         actionType: 'comment',
         danmuInfo: { sendTime: Number(evt.sendTime), userInfo: evt.userInfo },
@@ -272,8 +314,7 @@ export class DanmuSQLiteWriter {
       return;
     }
     if (evt && evt.actionType) {
-      if (String(evt.actionType) === 'comment' && isHistory) { return; }
-      const rawUi = findUserWithMedal(evt);
+      const rawUi = evt.danmuInfo?.userInfo ?? evt.userInfo ?? findUserWithMedal(evt);
       if (rawUi) {
         const ui = {
           userID: Number(rawUi.userID ?? rawUi.userId ?? 0),
@@ -318,6 +359,20 @@ export class DanmuSQLiteWriter {
       await this.insertState(liveId, liverId, String(evt.type), evt.data);
     }
   }
+  private rememberProfile(uid:number,signature:string,write:()=>Promise<void>):Promise<void>{
+    // updated_at measures profile refresh time. The individual action always keeps its own send_time.
+    const now=Date.now(),old=this.profiles.get(uid);
+    if(old&&old.signature===signature&&now>=old.at&&now-old.at<15000)return old.pending;
+    if(old)this.profiles.delete(uid);
+    if(signature.length>4096)return write();
+    if(this.profiles.size>=2048)this.profiles.delete(this.profiles.keys().next().value!);
+    const pending=write().catch(err=>{
+      if(this.profiles.get(uid)?.pending===pending)this.profiles.delete(uid);
+      throw err;
+    });
+    this.profiles.set(uid,{at:now,signature,pending});
+    return pending;
+  }
   async upsertUser(userInfo: any, rawUser?: any): Promise<void> {
     const sql = `
       INSERT INTO users (user_id, nickname, avatar, manager_type, medal_level, medal_club, updated_at, raw_json)
@@ -335,10 +390,10 @@ export class DanmuSQLiteWriter {
       Date.now(),
       jsonOrNull(rawUser ?? userInfo)
     ];
-    await run(this.db, sql, params);
+    const signature=JSON.stringify([params[1],params[2],params[3],params[4],params[5],params[7]]);
+    await this.rememberProfile(toInt(userInfo.userID),signature,()=>run(this.db,sql,params));
   }
   async insertAction(liveId: string, liverId: string, evt: any): Promise<void> {
-    console.log(`[DANMU-DB] DanmuSQLiteWriter.insertAction - 开始插入动作，类型: ${evt.actionType}, 直播ID: ${liveId}`);
     const actionType = String(evt.actionType || '');
     const sendTime = toInt(evt.danmuInfo?.sendTime);
     const userId = toInt(evt.danmuInfo?.userInfo?.userID);
@@ -371,14 +426,15 @@ export class DanmuSQLiteWriter {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
     const params = [toStr(liveId), toStr(liverId), userId, actionType, sendTime, content, quantity, value, extra];
-    console.log(`[DANMU-DB] DanmuSQLiteWriter.insertAction - 执行SQL插入动作记录`);
-    await new Promise<void>((resolve, reject) => { this.db.run(sql, params, (err) => err ? reject(err) : resolve()); });
-    console.log(`[DANMU-DB] DanmuSQLiteWriter.insertAction - 动作记录插入完成`);
-
-    if (actionType === 'gift') {
-      const row: any = await new Promise((resolve, reject) => {
-        const q = `SELECT id FROM live_actions WHERE live_id = ? AND liver_id IS ? AND user_id = ? AND action_type = ? AND send_time = ? AND content IS ? LIMIT 1`;
-        const qp = [toStr(liveId), liverId == null ? null : toStr(liverId), userId, actionType, sendTime, content];
+    if(actionType!=='gift')return run(this.db,sql,params);
+    const inserted=await new Promise<number>((resolve,reject)=>{
+      this.db.run(sql,params,function(err){if(err)reject(err);else resolve(this.changes>0?this.lastID:0)});
+    });
+    {
+      // Repeated events may still repair missing details after an interrupted write.
+      const row: any = inserted?{id:inserted}:await new Promise((resolve, reject) => {
+        const q = `SELECT id FROM live_actions WHERE live_id = ? AND user_id = ? AND action_type = ? AND send_time = ? AND content IS ? LIMIT 1`;
+        const qp = [toStr(liveId), userId, actionType, sendTime, content];
         this.db.get(q, qp, (err, r) => err ? reject(err) : resolve(r));
       });
       const actionId = row?.id ? toInt(row.id) : 0;
@@ -392,11 +448,12 @@ export class DanmuSQLiteWriter {
         const canCombo = toInt(evt.giftDetail?.canCombo ? 1 : 0);
         const canDraw = toInt(evt.giftDetail?.canDraw ? 1 : 0);
         const gsql = `
-          INSERT INTO live_gifts (action_id, live_id, liver_id, user_id, send_time, count, combo, value, combo_id, gift_id, gift_name, price, pay_wallet_type, can_combo, can_draw)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT(action_id) DO UPDATE SET count=excluded.count, combo=excluded.combo, value=excluded.value, combo_id=excluded.combo_id, gift_id=excluded.gift_id, gift_name=excluded.gift_name, price=excluded.price, pay_wallet_type=excluded.pay_wallet_type, can_combo=excluded.can_combo, can_draw=excluded.can_draw
+          INSERT INTO live_gifts (action_id, live_id, liver_id, user_id, send_time, count, combo, value, combo_id, gift_id, gift_name, price, pay_wallet_type, can_combo, can_draw, club_excluded)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(action_id) DO UPDATE SET count=excluded.count, combo=excluded.combo, value=excluded.value, combo_id=excluded.combo_id, gift_id=excluded.gift_id, gift_name=excluded.gift_name, price=excluded.price, pay_wallet_type=excluded.pay_wallet_type, can_combo=excluded.can_combo, can_draw=excluded.can_draw, club_excluded=MAX(COALESCE(live_gifts.club_excluded,0),excluded.club_excluded)
         `;
-        const gp = [actionId, toStr(liveId), toStr(liverId), userId, sendTime, quantity, combo, value, comboId, giftId, giftName, price, payWalletType, canCombo, canDraw];
+        const hidden = excludedFromClub(evt) || excludedFromClub(evt.raw) || excludedFromClub(evt.raw?.raw);
+        const gp = [actionId, toStr(liveId), toStr(liverId), userId, sendTime, quantity, combo, value, comboId, giftId, giftName, price, payWalletType, canCombo, canDraw, hidden ? 1 : 0];
         await new Promise<void>((resolve, reject) => { this.db.run(gsql, gp, (err) => err ? reject(err) : resolve()); });
       }
     }
@@ -410,34 +467,26 @@ export class DanmuSQLiteWriter {
     // 对于 bananaCount 和 displayInfo，每分钟只保存一次
     if (type === 'bananaCount' || type === 'displayInfo') {
       const now = Date.now();
-      const oneMinuteAgo = now - 60000; // 1分钟 = 60000毫秒
-      
-      // 查询该 live_id 和 state_type 的最后一条记录时间
-      const lastRecord: any = await new Promise((resolve, reject) => {
-        const querySql = `SELECT report_time FROM live_states WHERE live_id = ? AND state_type = ? ORDER BY report_time DESC LIMIT 1`;
-        const queryParams = [toStr(liveId), type];
-        this.db.get(querySql, queryParams, (err, row) => err ? reject(err) : resolve(row));
+      const key = type + ':' + liveId;
+      const next = this.nextSample.get(key) || 0;
+      if (next > now && next <= now + 60000) return;
+      // Concurrent calls can reach SQLite in a different order than Date.now().
+      // Check both sides atomically; a gap of exactly one minute is valid.
+      const sql = `INSERT INTO live_states (live_id, liver_id, report_time, state_type, metric_main, metric_sub, raw_data)
+        SELECT ?, ?, ?, ?, ?, ?, ?
+        WHERE NOT EXISTS (SELECT 1 FROM live_states WHERE live_id=? AND state_type=? AND report_time>? AND report_time<?)`;
+      const display = type === 'displayInfo';
+      const main = parseHumanNumber(display ? data?.watchingCount : data?.bananaCount ?? data);
+      const sub = display ? parseHumanNumber(data?.likeCount) : null;
+      const params = [toStr(liveId), toStr(liverId), now, type, main, sub, display ? jsonOrNull(data) : null, toStr(liveId), type, now-60000, now+60000];
+      const inserted = await new Promise<boolean>((resolve, reject) => {
+        this.db.run(sql, params, function(err) { if(err) reject(err); else resolve(this.changes > 0); });
       });
-
-      // 如果存在最后一条记录，且距离现在不足1分钟，则跳过保存
-      if (lastRecord && lastRecord.report_time && lastRecord.report_time > oneMinuteAgo) {
-        return;
+      if (inserted) {
+        if (this.nextSample.size >= 512) this.nextSample.delete(this.nextSample.keys().next().value!);
+        this.nextSample.set(key, now+60000);
       }
-
-      if (type === 'bananaCount') {
-        const sql = `INSERT INTO live_states (live_id, liver_id, report_time, state_type, metric_main) VALUES (?, ?, ?, ?, ?)`;
-        const params = [toStr(liveId), toStr(liverId), now, type, toInt(data)];
-        await run(this.db, sql, params);
-        return;
-      }
-      if (type === 'displayInfo') {
-        const main = parseHumanNumber(data?.watchingCount);
-        const sub = parseHumanNumber(data?.likeCount);
-        const sql = `INSERT INTO live_states (live_id, liver_id, report_time, state_type, metric_main, metric_sub, raw_data) VALUES (?, ?, ?, ?, ?, ?, ?)`;
-        const params = [toStr(liveId), toStr(liverId), now, type, main, sub, jsonOrNull(data)];
-        await run(this.db, sql, params);
-        return;
-      }
+      return;
     }
 
     const sql = `INSERT INTO live_states (live_id, liver_id, report_time, state_type, raw_data) VALUES (?, ?, ?, ?, ?)`;

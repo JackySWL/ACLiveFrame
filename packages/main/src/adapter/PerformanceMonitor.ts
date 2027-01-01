@@ -41,7 +41,7 @@ export class PerformanceMonitor extends EventEmitter {
     enableConnectionPoolMonitoring?: boolean;
   } = {}) {
     super();
-    this.maxHistorySize = config.maxHistorySize || 100;
+    this.maxHistorySize = Number.isSafeInteger(config.maxHistorySize)&&Number(config.maxHistorySize)>0 ? Math.min(10000,config.maxHistorySize!) : 100;
   }
 
   /**
@@ -56,17 +56,13 @@ export class PerformanceMonitor extends EventEmitter {
     this.isRunning = true;
     this.startTime = new Date();
     
-    const interval = this.config.interval || 30000; // 默认30秒
+    this.lastCpuUsage=process.cpuUsage();
+    const interval = Number.isFinite(this.config.interval)?Math.min(86400000,Math.max(1000,Math.trunc(this.config.interval!))):30000; // 默认30秒
     this.monitoringInterval = setInterval(() => {
       this.collectMetrics();
     }, interval);
 
-    // 启动连接池性能监控
-    if (this.config.enableConnectionPoolMonitoring !== false) {
-      acfunApiConnectionPool.startPerformanceMonitoring((metrics) => {
-        this.emit('connectionPoolMetrics', metrics);
-      });
-    }
+    this.monitoringInterval.unref?.();
 
     console.log(`[PerformanceMonitor] Started with ${interval}ms interval`);
     this.emit('started');
@@ -131,12 +127,13 @@ export class PerformanceMonitor extends EventEmitter {
       // 发出指标事件
       this.emit('metrics', metrics);
 
+      if(this.config.enableConnectionPoolMonitoring!==false)this.emit('connectionPoolMetrics',connectionPoolMetrics);
       // 检查是否有异常情况需要告警
       this.checkAlerts(metrics);
 
     } catch (error) {
       console.error('[PerformanceMonitor] Error collecting metrics:', error);
-      this.emit('error', error);
+      if(this.listenerCount('error'))this.emit('error',error);
     }
   }
 
@@ -145,9 +142,9 @@ export class PerformanceMonitor extends EventEmitter {
    */
   private getCpuUsage(): NodeJS.CpuUsage | null {
     try {
-      const currentUsage = process.cpuUsage(this.lastCpuUsage || undefined);
-      this.lastCpuUsage = process.cpuUsage();
-      return currentUsage;
+      const usage=process.cpuUsage(),before=this.lastCpuUsage;
+      this.lastCpuUsage=usage;
+      return before?{user:usage.user-before.user,system:usage.system-before.system}:null;
     } catch (error) {
       console.error('[PerformanceMonitor] Error getting CPU usage:', error);
       return null;
@@ -222,7 +219,8 @@ export class PerformanceMonitor extends EventEmitter {
    * 获取性能指标历史
    */
   getMetricsHistory(limit?: number): PerformanceMetrics[] {
-    if (limit && limit < this.metricsHistory.length) {
+    if(limit!==undefined){
+      if(!Number.isSafeInteger(limit)||limit<=0)return [];
       return this.metricsHistory.slice(-limit);
     }
     return [...this.metricsHistory];
@@ -240,7 +238,7 @@ export class PerformanceMonitor extends EventEmitter {
     connectionPoolHealth: string;
   } {
     const latest = this.getLatestMetrics();
-    const history = this.getMetricsHistory();
+    const history = this.metricsHistory;
     
     const averageMemoryUsage = history.length > 0 ? 
       history.reduce((sum, m) => sum + m.system.memoryUsage.heapUsed, 0) / history.length / 1024 / 1024 : 0;
@@ -260,7 +258,7 @@ export class PerformanceMonitor extends EventEmitter {
     }
 
     return {
-      uptime: latest ? latest.application.uptime : 0,
+      uptime: this.isRunning?Math.max(0,Date.now()-this.startTime.getTime()):(latest?.application.uptime||0),
       totalRequests: this.requestCount,
       totalErrors: this.errorCount,
       averageMemoryUsage,
@@ -277,7 +275,7 @@ export class PerformanceMonitor extends EventEmitter {
     this.requestCount = 0;
     this.errorCount = 0;
     this.startTime = new Date();
-    this.lastCpuUsage = null;
+    this.lastCpuUsage = this.isRunning?process.cpuUsage():null;
     console.log('[PerformanceMonitor] Statistics reset');
   }
 

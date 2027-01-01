@@ -26,21 +26,33 @@ export interface RoomInfo {
 export class RoomManager extends EventEmitter {
   private rooms: Map<string, RoomInfo> = new Map();
   private databaseManager: DatabaseManager;
-  private danmuWriter: any;
+  private danmuWriter: DanmuSQLiteWriter;
+  private lastPersistWarning = 0;
   private reconnectTimers: Map<string, NodeJS.Timeout> = new Map();
+  private opening = new Set<RoomInfo>();
+  private retrying = new Map<RoomInfo, Promise<boolean>>();
+  private stopping = false;
   // 标记正在移除的房间，避免触发自动重连
   private removingRooms: Set<string> = new Set();
 
-  constructor(eventWriter: any, databaseManager: DatabaseManager) {
+  constructor(eventWriter: any, databaseManager: DatabaseManager, private readonly receivePrivately?: (event: NormalizedEvent) => boolean) {
     super();
     this.databaseManager = databaseManager;
     this.danmuWriter = new DanmuSQLiteWriter(this.databaseManager.getDb());
   }
 
+  private dispatchEvent(event: NormalizedEvent) {
+    // Local history is durable. Private events never reach the general room bus,
+    // overlays, plug-in subscriptions or room SSE clients.
+    if (this.receivePrivately?.(event)) return;
+    this.emit('event', event);
+  }
+
   public async addRoom(roomId: string): Promise<boolean> {
+    if (this.stopping || this.removingRooms.has(roomId)) return false;
     if (this.rooms.size >= MAX_ROOMS) {
       console.warn(`[RoomManager] Maximum number of rooms (${MAX_ROOMS}) reached.`);
-      this.emit('error', new Error(`Maximum number of rooms (${MAX_ROOMS}) reached`));
+      if (this.listenerCount('error')) this.emit('error', new Error(`Maximum number of rooms (${MAX_ROOMS}) reached`));
       return false;
     }
 
@@ -49,6 +61,7 @@ export class RoomManager extends EventEmitter {
       return false;
     }
 
+    let pending: RoomInfo | undefined;
     try {
       const adapter = new AcfunAdapter({
         roomId,
@@ -70,9 +83,12 @@ export class RoomManager extends EventEmitter {
       };
 
       this.rooms.set(roomId, roomInfo);
+      pending = roomInfo;
+      this.opening.add(roomInfo);
       this.setupAdapterListeners(roomInfo);
 
       await adapter.connect();
+      if (!this.isCurrent(roomInfo)) return false;
       try { roomInfo.liveId = adapter.getCurrentLiveId() || undefined; } catch {}
       try { roomInfo.streamInfo = adapter.getCurrentStreamInfo() || undefined; } catch {}
       
@@ -81,15 +97,23 @@ export class RoomManager extends EventEmitter {
       return true;
     } catch (error) {
       console.error(`[RoomManager] Failed to add room ${roomId}:`, error);
-      this.rooms.delete(roomId);
-      this.emit('error', error);
+      if (pending && this.isCurrent(pending)) {
+        this.cancelRetry(roomId);
+        pending.adapter.removeAllListeners();
+        this.rooms.delete(roomId);
+        await pending.adapter.destroy().catch(() => {});
+        this.emit('roomStatusChange', roomId, 'closed');
+      }
+      if (this.listenerCount('error')) this.emit('error', error);
       return false;
+    } finally {
+      if (pending) this.opening.delete(pending);
     }
   }
 
   public async removeRoom(roomId: string): Promise<boolean> {
     const roomInfo = this.rooms.get(roomId);
-    if (!roomInfo) {
+    if (!roomInfo || this.removingRooms.has(roomId)) {
       console.warn(`[RoomManager] Room ${roomId} not found.`);
       return false;
     }
@@ -99,11 +123,7 @@ export class RoomManager extends EventEmitter {
       this.removingRooms.add(roomId);
 
       // 清除重连定时器
-      const timer = this.reconnectTimers.get(roomId);
-      if (timer) {
-        clearTimeout(timer);
-        this.reconnectTimers.delete(roomId);
-      }
+      this.cancelRetry(roomId);
 
       // 先移除监听器，避免 disconnect 引发的 'closed' 事件触发重连流程
       try {
@@ -111,7 +131,6 @@ export class RoomManager extends EventEmitter {
       } catch {}
 
       // 断开连接并销毁适配器
-      await roomInfo.adapter.disconnect();
       await roomInfo.adapter.destroy();
       
       // 从管理器中移除
@@ -124,7 +143,7 @@ export class RoomManager extends EventEmitter {
       return true;
     } catch (error) {
       console.error(`[RoomManager] Failed to remove room ${roomId}:`, error);
-      this.emit('error', error);
+      if (this.listenerCount('error')) this.emit('error', error);
       // 发生错误也尝试清除标记，避免卡住状态
       this.removingRooms.delete(roomId);
       return false;
@@ -147,21 +166,39 @@ export class RoomManager extends EventEmitter {
     return Array.from(this.rooms.values()).filter(room => room.status === 'open').length;
   }
 
-  public async reconnectRoom(roomId: string): Promise<boolean> {
-    const roomInfo = this.rooms.get(roomId);
-    if (!roomInfo) {
-      console.warn(`[RoomManager] Room ${roomId} not found for reconnection.`);
-      return false;
-    }
+  private isCurrent(info: RoomInfo): boolean {
+    return !this.stopping && !this.removingRooms.has(info.roomId) &&
+      this.rooms.get(info.roomId) === info && !info.adapter.isDestroyed();
+  }
 
-    try {
-      console.log(`[RoomManager] Manually reconnecting room ${roomId}`);
-      await roomInfo.adapter.reconnect();
-      return true;
-    } catch (error) {
-      console.error(`[RoomManager] Failed to manually reconnect room ${roomId}:`, error);
-      return false;
-    }
+  private cancelRetry(id: string): void {
+    const timer = this.reconnectTimers.get(id);
+    if (timer) clearTimeout(timer);
+    this.reconnectTimers.delete(id);
+  }
+
+  public reconnectRoom(roomId: string): Promise<boolean> {
+    const info = this.rooms.get(roomId);
+    if (!info || !this.isCurrent(info) || this.opening.has(info)) return Promise.resolve(false);
+    const previous = this.retrying.get(info);
+    if (previous) return previous;
+    this.cancelRetry(roomId);
+    // reconnect() intentionally closes its old socket. Reserve the slot before
+    // that close fires, otherwise it can queue yet another reconnect forever.
+    const task = Promise.resolve().then(async () => {
+      if (!this.isCurrent(info)) return false;
+      try {
+        await info.adapter.reconnect();
+        return this.isCurrent(info) && info.status === 'open';
+      } catch {
+        return false;
+      }
+    }).finally(() => {
+      this.retrying.delete(info);
+      if (this.isCurrent(info) && info.status !== 'open') this.handleRoomDisconnection(info);
+    });
+    this.retrying.set(info, task);
+    return task;
   }
 
   public setRoomPriority(roomId: string, priority: number): boolean {
@@ -194,13 +231,15 @@ export class RoomManager extends EventEmitter {
 
     adapter.on('statusChange', (status: RoomStatus) => {
       // 如果房间已被标记移除或不在管理器中，忽略状态变更
-      if (this.removingRooms.has(roomId) || !this.rooms.has(roomId)) {
+      if (!this.isCurrent(roomInfo)) {
         return;
       }
 
       roomInfo.status = status;
       
       if (status === 'open') {
+        this.cancelRetry(roomId);
+        roomInfo.lastError = undefined;
         roomInfo.connectedAt = Date.now();
         roomInfo.reconnectAttempts = 0;
         console.log(`[RoomManager] Room ${roomId} connected successfully`);
@@ -208,8 +247,14 @@ export class RoomManager extends EventEmitter {
         this.handleRoomDisconnection(roomInfo);
       }
 
-      try { roomInfo.liveId = roomInfo.adapter.getCurrentLiveId() || roomInfo.liveId; } catch {}
-      try { roomInfo.streamInfo = roomInfo.adapter.getCurrentStreamInfo() || roomInfo.streamInfo; } catch {}
+      if (status === 'closed' || status === 'error') {
+        roomInfo.liveId = undefined;
+        roomInfo.streamInfo = undefined;
+        roomInfo.isManager = undefined;
+      } else if (status === 'open') {
+        roomInfo.liveId = adapter.getCurrentLiveId() || undefined;
+        roomInfo.streamInfo = adapter.getCurrentStreamInfo() || undefined;
+      }
       this.emit('roomStatusChange', roomId, status);
       if (process.env.ACFRAME_DEBUG_LOGS === '1') {
         try { console.log('[Room] status roomId=' + String(roomId) + ' status=' + String(status)); } catch {}
@@ -218,6 +263,7 @@ export class RoomManager extends EventEmitter {
 
     try {
       adapter.on('streamInfoReady', () => {
+        if (!this.isCurrent(roomInfo)) return;
         try { roomInfo.streamInfo = roomInfo.adapter.getCurrentStreamInfo() || roomInfo.streamInfo; } catch {}
         try { roomInfo.liveId = roomInfo.adapter.getCurrentLiveId() || roomInfo.liveId; } catch {}
         this.emit('roomStatusChange', roomId, roomInfo.status);
@@ -225,6 +271,7 @@ export class RoomManager extends EventEmitter {
     } catch {}
 
     adapter.on('event', async (event: NormalizedEvent) => {
+      if (!this.isCurrent(roomInfo)) return;
       roomInfo.eventCount++;
       roomInfo.lastEventAt = Date.now();
 
@@ -239,6 +286,8 @@ export class RoomManager extends EventEmitter {
       //   // console.info('[Room] unified type=' + String(enriched.event_type) + ' room=' + String(roomId) + ' user=' + String(enriched.user_name || '') + '(' + String(enriched.user_id || '') + ')' + ' content="' + String(enriched.content || '') + '" ts=' + String(enriched.ts));
       // } catch {}
 
+      const eventLiveId = roomInfo.liveId || roomInfo.adapter.getCurrentLiveId();
+      if (eventLiveId) enriched.live_id = String(eventLiveId);
       if (enriched.event_type === 'end') {
         roomInfo.liveId = undefined;
         try { await roomInfo.adapter.disconnect(); } catch {}
@@ -260,18 +309,14 @@ export class RoomManager extends EventEmitter {
       if (process.env.ACFRAME_DEBUG_LOGS === '1') {
         try { console.log('[Room] enqueue roomId=' + String(roomId) + ' type=' + String(enriched.event_type) + ' ts=' + String(enriched.ts)); } catch {}
       }
-      const liveId = roomInfo.liveId || roomInfo.adapter.getCurrentLiveId();
-      if (!liveId) {
-        const et = String(enriched.event_type || '');
-        if (et === 'enter' || et === 'follow') {
-          try { this.danmuWriter.handleNormalized(String(roomId), enriched, roomId); } catch {}
-        } else {
-          try { console.warn('[RoomManager] liveId not available, skip persist room=' + String(roomId)); } catch {}
-        }
-      } else {
-        try { this.danmuWriter.handleNormalized(String(liveId), enriched, roomId); } catch {}
+      if (eventLiveId || enriched.event_type === 'enter' || enriched.event_type === 'follow') {
+        void this.danmuWriter.handleNormalized(String(eventLiveId || roomId), enriched, roomId).catch((err: Error) => {
+          if(Date.now()-this.lastPersistWarning < 10000) return;
+          this.lastPersistWarning=Date.now();
+          console.warn('[RoomManager] 写入直播历史失败', err.message);
+        });
       }
-      this.emit('event', enriched);
+      this.dispatchEvent(enriched);
     });
 
     adapter.on('error', (error: Error) => {
@@ -284,15 +329,12 @@ export class RoomManager extends EventEmitter {
   private handleRoomDisconnection(roomInfo: RoomInfo): void {
     const { roomId } = roomInfo;
     // 如果房间已被移除或适配器已销毁，直接返回，避免误重连
-    if (this.removingRooms.has(roomId) || !this.rooms.has(roomId) || roomInfo.adapter.isDestroyed()) {
+    if (!this.isCurrent(roomInfo) || this.opening.has(roomInfo) || this.retrying.has(roomInfo)) {
       return;
     }
     
     // 清除之前的重连定时器
-    const existingTimer = this.reconnectTimers.get(roomId);
-    if (existingTimer) {
-      clearTimeout(existingTimer);
-    }
+    if (this.reconnectTimers.has(roomId)) return;
 
     // 实现指数退避重连策略
     const baseDelay = 1000; // 1秒
@@ -318,24 +360,68 @@ export class RoomManager extends EventEmitter {
 
     console.log(`[RoomManager] Scheduling reconnection for room ${roomId} in ${delay}ms (attempt ${roomInfo.reconnectAttempts + 1})`);
 
-    const timer = setTimeout(async () => {
-      roomInfo.reconnectAttempts++;
-      
-      try {
-        console.log(`[RoomManager] Attempting to reconnect room ${roomId} (attempt ${roomInfo.reconnectAttempts})`);
-        await roomInfo.adapter.reconnect();
-      } catch (error) {
-        console.error(`[RoomManager] Reconnection attempt ${roomInfo.reconnectAttempts} failed for room ${roomId}:`, error);
-        // 如果重连失败，会触发状态变化，进而再次调用此方法
-      }
-      
+    const timer = setTimeout(() => {
+      if (this.reconnectTimers.get(roomId) !== timer) return;
       this.reconnectTimers.delete(roomId);
+      if (!this.isCurrent(roomInfo) || roomInfo.status === 'open') return;
+      roomInfo.reconnectAttempts++;
+      void this.reconnectRoom(roomId);
     }, delay);
 
     this.reconnectTimers.set(roomId, timer);
   }
 
+  public async ingestExternalEvent(
+    event: NormalizedEvent,
+    options?: { liveId?: string; streamerName?: string }
+  ): Promise<NormalizedEvent> {
+    const enriched: NormalizedEvent = ensureNormalized({
+      ...event,
+      ts: event.ts || Date.now()
+    });
+
+    const roomId = String(enriched.room_id || '');
+    const roomInfo = this.rooms.get(roomId);
+    if (roomInfo) {
+      roomInfo.eventCount++;
+      roomInfo.lastEventAt = Date.now();
+    }
+
+    let liveId = String(
+      options?.liveId ||
+      roomInfo?.liveId ||
+      roomInfo?.adapter?.getCurrentLiveId() ||
+      ''
+    ).trim();
+
+    if (!liveId) {
+      const now = new Date();
+      const ymd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      liveId = `homepage-peach-${roomId}-${ymd}`;
+    }
+
+    const streamerName = String(options?.streamerName || roomInfo?.label || `主播 ${roomId}`).trim();
+    try {
+      const db = this.databaseManager.getDb();
+      await new Promise<void>((resolve) => {
+        db.run(
+          `INSERT OR IGNORE INTO rooms_meta (live_id, room_id, streamer_name, streamer_user_id, title, created_at)
+           VALUES (?, ?, ?, ?, '主页投桃记录', datetime('now', 'localtime'))`,
+          [liveId, roomId, streamerName, roomId],
+          () => resolve()
+        );
+      });
+    } catch {}
+
+    enriched.live_id = liveId;
+
+    await this.danmuWriter.handleNormalized(liveId, enriched, roomId);
+    this.dispatchEvent(enriched);
+    return enriched;
+  }
+
   public async shutdown(): Promise<void> {
+    this.stopping = true;
     console.log('[RoomManager] Shutting down...');
     
     // 清除所有重连定时器

@@ -57,6 +57,67 @@
               </div>
             </div>
           </div>
+
+          <div class="panel-section">
+            <h3 class="section-title">主页投桃监听</h3>
+            <div class="form-group">
+              <div class="form-item switch-item">
+                <div class="switch-content">
+                  <div class="switch-info">
+                    <label class="form-label">主页投桃监听</label>
+                    <span class="form-description">自动检测 AcFun「消息 → 礼物」中的主页投桃（自动过滤香蕉），并入弹幕/礼物记录与历史统计</span>
+                  </div>
+                  <t-switch v-model="peachSettings.enabled" size="large" />
+                </div>
+              </div>
+              <div class="form-item">
+                <div class="input-info-group">
+                  <label class="form-label">检测间隔（秒）</label>
+                  <span class="form-description">每隔多少秒检查一次站内礼物未读通知（建议 5 秒，范围 3～60 秒）</span>
+                </div>
+                <t-input-number
+                  v-model="peachSettings.pollIntervalSec"
+                  :min="3"
+                  :max="60"
+                  :step="1"
+                  theme="row"
+                  placeholder="5"
+                  class="port-input"
+                  size="medium"
+                  :allow-input-over-limit="false"
+                />
+                <div class="server-status-row">
+                  <div class="status-items">
+                    <t-tag
+                      :theme="!peachSettings.enabled ? 'default' : (peachStatus.isAuthenticated ? 'success' : 'warning')"
+                      shape="round"
+                      variant="light"
+                    >
+                      {{ !peachSettings.enabled ? '已关闭' : (peachStatus.isAuthenticated ? '运行中' : '未登录') }}
+                    </t-tag>
+                    <t-tag theme="default" shape="round" variant="light">
+                      已捕获：{{ peachStatus.totalDetectedPeaches }} 桃子
+                    </t-tag>
+                    <span v-if="peachStatus.lastPollAt" class="form-description">
+                      最近检测：{{ new Date(peachStatus.lastPollAt).toLocaleTimeString() }}
+                    </span>
+                  </div>
+                  <div class="status-actions" style="gap: 8px;">
+                    <t-button size="small" variant="outline" :loading="peachPolling" @click="onPollPeachNow">
+                      立即检测
+                    </t-button>
+                    <t-button size="small" theme="primary" :loading="peachTesting" @click="onTestEmitPeach">
+                      模拟投桃测试
+                    </t-button>
+                  </div>
+                </div>
+                <div v-if="peachStatus.lastError" class="error-hint">
+                  <t-icon name="error-circle" />
+                  <span>最近异常：{{ peachStatus.lastError }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- 网络设置 -->
@@ -140,13 +201,13 @@
                   <template #icon>
                     <t-icon name="download" />
                   </template>
-                  导出配置
+                  导出常用偏好
                 </t-button>
                 <t-button variant="outline" :loading="importingData" @click="importConfigDirect" class="action-btn">
                   <template #icon>
                     <t-icon name="upload" />
                   </template>
-                  导入配置
+                  导入常用偏好
                 </t-button>
               </div>
             </div>
@@ -229,7 +290,7 @@
         <div v-if="activeTab === 'about'" class="settings-panel">
           <div class="panel-section">
             <div class="about-info">
-              <h3 class="app-name">ACFUN直播框架</h3>
+              <h3 class="app-name">ACLiveFrame · 社区修改版</h3>
               <div class="app-meta">
                 <p class="meta-item">
                   <span class="meta-label">版本：</span>
@@ -250,7 +311,7 @@
                   <template #icon>
                     <t-icon name="logo-github" />
                   </template>
-                  GitHub
+                  二代原项目
                 </t-button>
               </div>
             </div>
@@ -264,10 +325,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue';
+import { act as studioAct } from '../stores/studio'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
 import { debounce } from 'lodash';
 import { useNetworkStore } from '../stores/network';
+import { getApiBase } from '../utils/hosting';
 
 const activeTab = ref('general');
 
@@ -313,6 +376,35 @@ const generalSettings = ref({
   checkUpdates: false
 });
 
+const peachSettings = ref({
+  enabled: true,
+  pollIntervalSec: 5
+});
+
+const peachStatus = ref<{
+  enabled: boolean;
+  running: boolean;
+  pollIntervalSec: number;
+  isAuthenticated: boolean;
+  userId: string | null;
+  lastPollAt: number | null;
+  lastUnreadGiftCount: number;
+  totalDetectedPeaches: number;
+  lastError: string | null;
+}>({
+  enabled: true,
+  running: false,
+  pollIntervalSec: 5,
+  isAuthenticated: false,
+  userId: null,
+  lastPollAt: null,
+  lastUnreadGiftCount: 0,
+  totalDetectedPeaches: 0,
+  lastError: null
+});
+const peachPolling = ref(false);
+const peachTesting = ref(false);
+
 
 
 
@@ -336,7 +428,7 @@ const importingData = ref(false);
 
 const appVersion = ref('2.0.0');
 const buildTime = ref('');
-const repoUrl = ref('https://github.com/ACFUN-FOSS/acfun-live-toolbox-MKII');
+const repoUrl = ref('https://github.com/ACFUN-FOSS/ACLiveFrame');
 const toolIntro = ref('');
 const dbPath = ref('');
 const dbBytes = ref(0);
@@ -391,6 +483,16 @@ watch(() => generalSettings.value.autoStart, () => {
   saveSettings({ silent: false });
 });
 
+watch(() => peachSettings.value.enabled, () => {
+  if (isLoadingConfig.value) return;
+  saveSettings({ silent: false });
+});
+
+watch(() => peachSettings.value.pollIntervalSec, () => {
+  if (isLoadingConfig.value) return;
+  saveSettings({ silent: false });
+});
+
 watch(() => networkSettings.value.serverPort, (newPort) => {
   if (isLoadingConfig.value) return;
   portChanged.value = newPort !== originalPort.value;
@@ -399,15 +501,19 @@ watch(() => networkSettings.value.serverPort, (newPort) => {
 
 const doSave = (silent: boolean) => {
   const port = Math.max(1, Math.min(65535, parseInt(String(networkSettings.value.serverPort)) || 18299));
+  const pollIntervalSec = Math.max(3, Math.min(60, parseInt(String(peachSettings.value.pollIntervalSec)) || 5));
   const payload = {
     'auth.keepLogin': !!generalSettings.value.keepLogin,
     'ui.minimizeToTray': !!generalSettings.value.minimizeToTray,
     'app.autoStart': !!generalSettings.value.autoStart,
+    'peachMonitor.enabled': !!peachSettings.value.enabled,
+    'peachMonitor.pollIntervalSec': pollIntervalSec,
     'server.port': port,
     'meta.repoUrl': String(repoUrl.value || '')
   };
   window.electronApi?.system.updateConfig(payload).then((res: any) => {
     if (res && res.success) {
+      refreshPeachStatus();
       if (!silent) {
         if (portChanged.value) {
           MessagePlugin.info('网络设置已保存，重启应用或手动重启服务器后生效');
@@ -455,11 +561,15 @@ const loadSettings = () => {
       let dir = dotStr(cfg, 'config.dir', '');
       const minimizeToTray = dotBool(cfg, 'ui.minimizeToTray', false);
       const autoStart = dotBool(cfg, 'app.autoStart', false);
+      const peachEnabled = dotBool(cfg, 'peachMonitor.enabled', true);
+      const peachInterval = Math.max(3, Math.min(60, dotNum(cfg, 'peachMonitor.pollIntervalSec', 5)));
       const repo = dotStr(cfg, 'meta.repoUrl', repoUrl.value);
 
       generalSettings.value.keepLogin = keep;
       generalSettings.value.minimizeToTray = minimizeToTray;
       generalSettings.value.autoStart = autoStart;
+      peachSettings.value.enabled = peachEnabled;
+      peachSettings.value.pollIntervalSec = peachInterval;
       networkSettings.value.serverPort = Number.isNaN(port) ? 18299 : port;
       originalPort.value = networkSettings.value.serverPort; // 保存原始端口值
       if (!dir) {
@@ -467,14 +577,14 @@ const loadSettings = () => {
           window.electronApi?.system.getUserDataDir().then((res) => {
             if (res && res.success && res.path) {
               configDir.value = res.path;
-              (window as any).electronApi?.config.setDir(res.path);
+
             }
           });
         } catch {}
       } else {
         configDir.value = dir;
       }
-      repoUrl.value = repo;
+      repoUrl.value = "https://github.com/ACFUN-FOSS/ACLiveFrame";
     } catch (error) {
       console.error('配置解析失败:', error);
       MessagePlugin.error('配置加载失败，请检查控制台日志');
@@ -495,6 +605,47 @@ const refreshServerStatus = async () => {
       serverStatus.value = { running: !!data.running, error: data.error || undefined, health: data.health };
     }
   } catch {}
+};
+
+const refreshPeachStatus = async () => {
+  try {
+    const url = new URL('/api/peach-monitor/status', getApiBase()).toString();
+    const res = await fetch(url);
+    const json = await res.json();
+    if (json && json.success && json.data) {
+      peachStatus.value = json.data;
+    }
+  } catch {}
+};
+
+const onPollPeachNow = async () => {
+  peachPolling.value = true;
+  try {
+    const url = new URL('/api/peach-monitor/poll', getApiBase()).toString();
+    const res = await fetch(url, { method: 'POST' });
+    const json = await res.json();
+    if (json?.status) peachStatus.value = json.status;
+    if (json?.success && json?.data) {
+      if (json.data.error) {
+        MessagePlugin.warning(`检测未完成：${json.data.error}`);
+      } else if (json.data.newCount > 0) {
+        MessagePlugin.success(`检测到 ${json.data.newCount} 条新主页投桃记录`);
+      } else {
+        MessagePlugin.info('检测完成，暂无新的主页投桃');
+      }
+    } else {
+      MessagePlugin.error(json?.error || '检测失败');
+    }
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '检测请求失败');
+  } finally {
+    peachPolling.value = false;
+  }
+};
+
+const onTestEmitPeach = async () => {
+  peachTesting.value = true
+  try { await studioAct('sample',{n:10},'排练已发送，请到弹幕管理查看，不计入榜单') }finally{peachTesting.value=false}
 };
 
 const onRestartServer = async () => {
@@ -526,8 +677,9 @@ const onRestartServer = async () => {
 const chooseConfigDir = async () => {
   const res = await window.electronApi?.dialog.showOpenDialog({ properties: ['openDirectory'] });
   if (res && !res.canceled && Array.isArray(res.filePaths) && res.filePaths.length > 0) {
+    const result = await window.electronApi?.config.setDir(res.filePaths[0]);
+    if(!result?.success){ MessagePlugin.error(result?.error||'配置目录未更新');return }
     configDir.value = res.filePaths[0];
-    try { await window.electronApi?.config.setDir(configDir.value); } catch {}
     MessagePlugin.info('已保存配置目录，重启后完全生效');
   }
 };
@@ -566,7 +718,7 @@ const exportConfigZip = async () => {
     if (!filePath) { exportingData.value = false; return; }
     const api: any = (window as any).electronApi;
     const out = await api.config?.exportZip(String(filePath));
-    if (out && out.success) MessagePlugin.success('配置导出成功'); else MessagePlugin.error(out?.error || '配置导出失败');
+    if (out && out.success) MessagePlugin.success('仅导出常用偏好，不含登录信息'); else MessagePlugin.error(out?.error || '配置导出失败');
   } catch {
     MessagePlugin.error('配置导出失败');
   } finally {
@@ -583,7 +735,7 @@ const importConfigDirect = async () => {
     const api: any = (window as any).electronApi;
     const r = await api.config?.importZip(fp);
     if (r && r.success) {
-      MessagePlugin.success('配置导入成功');
+      await loadSettings(); MessagePlugin.success('偏好已导入，端口修改需重启生效');
     } else {
       MessagePlugin.error(r?.error || '配置导入失败');
     }
@@ -594,9 +746,17 @@ const importConfigDirect = async () => {
   }
 };
 
+let peachStatusTimer: ReturnType<typeof setInterval> | null = null;
+
 onMounted(() => {
   loadSettings();
   refreshServerStatus();
+  refreshPeachStatus();
+  peachStatusTimer = setInterval(() => {
+    if (activeTab.value === 'general') {
+      refreshPeachStatus();
+    }
+  }, 5000);
   try {
     window.electronApi?.system.getBuildInfo().then((info: any) => {
       try {
@@ -633,6 +793,13 @@ onMounted(() => {
     });
   } catch {
     toolIntro.value = '适用于ACFUN的开放式直播框架工具 - 一个功能强大、可扩展的 AcFun 直播工具框架，提供弹幕收集、数据分析、插件系统等功能';
+  }
+});
+
+onUnmounted(() => {
+  if (peachStatusTimer) {
+    clearInterval(peachStatusTimer);
+    peachStatusTimer = null;
   }
 });
 </script>

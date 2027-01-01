@@ -9,6 +9,7 @@ import type { WindowManager } from "../../bootstrap/WindowManager";
 import type { PluginWindowManager } from "../../plugins/PluginWindowManager";
 import type { IDataManager } from "../../persistence/DataManager";
 import type { AcfunApiProxy } from "../AcfunApiProxy";
+import type { PeachGiftMonitor } from "../../adapter/PeachGiftMonitor";
 import type { RequestHandler } from "express";
 
 export interface ApiContext {
@@ -24,8 +25,10 @@ export interface ApiContext {
   dataManager: IDataManager;
   windowManager?: WindowManager;
   pluginWindowManager?: PluginWindowManager;
+  peachGiftMonitor?: PeachGiftMonitor;
   getWindowManager?: () => WindowManager | undefined;
   getPluginWindowManager?: () => PluginWindowManager | undefined;
   getPluginManager?: () => IPluginManager | undefined;
+  getPeachGiftMonitor?: () => PeachGiftMonitor | undefined;
   pluginRoutes: Map<string, { method: "GET" | "POST"; path: string; handler: RequestHandler }[]>;
 }

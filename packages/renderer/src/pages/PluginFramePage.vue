@@ -1,7 +1,7 @@
 <template>
   <div class="plugin-frame-page">
     <!-- 插件 UI 通过 Wujie 微前端组件承载 -->
-    <WujieVue v-if="isWujie" class="plugin-ui-full-container" :key="uiKey" :name="wujieName" :url="wujieUrl"
+    <WujieVue v-if="isWujie && wujieName && wujieUrl" class="plugin-ui-full-container" :key="uiKey" :name="wujieName" :url="wujieUrl"
       :props="wujieProps" :plugins="wujiePlugins" :sync="true" :alive="false" :width="'100%'" :height="'100%'"
       @loadError="onLoadError" />
   </div>

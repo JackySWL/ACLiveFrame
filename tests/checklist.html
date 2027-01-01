@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>第四阶段 R3.1 · 实播核对清单</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#152949;font:15px/1.7 "Microsoft YaHei UI",sans-serif}main{max-width:1080px;padding:30px 22px 80px;margin:auto}
+header{background:#122c52;color:#fff;padding:25px 30px;border-radius:17px}small{font-weight:600;letter-spacing:1px;color:#7adccc}h1{font-size:29px;margin:7px 0}p{margin:4px 0 10px}header p{color:#dae6f6}progress{width:100%;accent-color:#36c7ad;height:12px}
+nav,.row,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+nav{background:#f3f6fb;padding:16px 0;position:sticky;top:0;z-index:1}button,select{font:inherit;border-radius:7px;background:white;color:#213d66;border:1px solid #c8d6ea;padding:6px 10px;cursor:pointer}
+button:hover,select:focus{border-color:#1d63c6}button.primary{background:#1259b0;color:white}#notice{font-size:13px;color:#475973;margin:0 0 10px}
+article{background:white;padding:20px 24px;margin-bottom:12px;border:1px solid #dee6f2;border-left:4px solid #9eb6da;border-radius:12px;break-inside:avoid}
+article[data-status="通过"]{border-left-color:#008975}article[data-status="异常"]{border-left-color:#cc4e44}article[data-status="暂缓"]{border-left-color:#ce9826}
+.row b{font-size:18px;flex:1;min-width:210px}span.tag{background:#e7f1ff;border-radius:5px;color:#1259b0;padding:2px 7px;font-size:13px}
+.entry{color:#5a6d84;font-size:13px;margin:6px 0}summary{cursor:pointer;color:#245687;font-size:14px}details p{font-size:14px;color:#49617b}#items:empty:after{content:"此筛选下没有条目。"}
+@media(max-width:600px){main{padding:12px}nav{position:static}article,header{padding:15px}h1{font-size:23px}.row b{min-width:100%}}
+@media print{body{background:white}header{background:white;color:#172c48}header p,small{color:#253e5c}nav,footer,progress,#notice{display:none}article{margin:5px 0;padding:9px}details{display:none}}
+</style>
+<main>
+<header><small>ACLiveFrame　/　第四阶段 R3.1　/　2026.12.17</small>
+<h1>实播核对清单</h1>
+<p>本轮补充 8 个编号的联机记录，展开「已验证的部分及限制」即可查看。沿用 R3 的 28 项编号和进度文件。这里仅记录你的验收结果，勾选不会操作程序、账号或直播间。</p>
+<div id="count" aria-live="polite"></div><progress id="progress" max="28" value="0"></progress>
+</header>
+<nav><select id="phase" aria-label="按阶段筛选"><option value="">全部阶段</option></select>
+<select id="filter" aria-label="按结果筛选"><option value="">全部状态</option></select>
+<button id="export" class="primary">导出进度</button><button id="import">导入进度</button><input id="picker" hidden type="file" accept=".json,application/json">
+<button id="print">打印</button></nav>
+<p id="notice">本页没有网络请求。进度保存在当前浏览器，移动文件或清理浏览器前请导出。只保存编号与状态。</p>
+<p>建议先选「登录后」。推流、开播、发言、变更房管和踢出只在你明确安排的测试场次进行。无需为验收消费或打扰普通观众。密钥、二维码和账号资料留在本机。</p>
+<div id="items"></div><footer>状态为「暂缓」的项目不会计作通过。需要排查时，提供编号、操作现象与已脱敏的错误提示即可。</footer>
+</main>
+<script type="application/json" id="source">[{"n": 1, "phase": "登录后", "ref": "V06、R19、GUEST、R3.1 实房只读核对", "name": "二代账号登录、退出、切换 UID", "entry": "首页、右上角账号、系统菜单", "proof": "本次联机　运行中的 R3 回报当前账号已登录，带登录状态的只读请求成功。　此前本机　模拟 UID 101 → 303 → 101，确认隔离投桃记录并拒绝旧操作。真实程序在空白游客目录执行退出。", "step": "下次正常重启后确认登录仍有效。换号、退出另测。"}, {"n": 4, "phase": "开播前", "ref": "V03、V04、CROP", "name": "创建直播、标题、分区及封面选择和裁切", "entry": "创建直播、直播管理、房间管理 → OBS 与推流", "proof": "在真实页面载入标题和两级分类，将 1024×768 合成图裁为 720×405 JPEG。页面复测没有提交开播。另用测试接口验证提交参数。", "step": "选择本人可用的分区、标题和封面，核对平台审核结果及直播间展示。"}, {"n": 5, "phase": "开播前", "ref": "R20、V01、V02、REFRESH、HIT", "name": "推流服务器、直播码获取、复制与刷新", "entry": "创建直播、直播管理、房间管理 → OBS 与推流", "proof": "修复分开返回的服务器地址和直播码被拆错，以及刷新后仍用旧流名的问题。实测首次获取和手动刷新各发一次请求。125% 缩放下 9 个控件的中心均可命中。", "step": "在未共享屏幕时刷新，在 OBS 本机核对服务器与直播码。只反馈能否连接，不发密钥和地址截图。"}, {"n": 6, "phase": "开播与下播", "ref": "V02 至 V04", "name": "推流就绪后自动开播及手动开播", "entry": "创建直播、直播管理、房间管理 → OBS 与推流", "proof": "测试转码就绪、90 秒超时、取消后旧响应、切账号、提交失败重试和只触发一次。", "step": "在计划开播时先验证手动模式。自动模式会公开开播，仅在另一次准备完毕的场次启用。超时或取消后应保持未开播。"}, {"n": 7, "phase": "开播与下播", "ref": "V05", "name": "直播中修改标题与封面、确认下播", "entry": "创建直播、直播管理、房间管理 → OBS 与推流", "proof": "使用原页面代码核对修改、取消、下播失败、下播成功及统计请求。", "step": "直播时做一次允许的标题或封面修改，核对审核生效。先取消下播，在计划结束时再确认，检查平台和 OBS 都已停止。"}, {"n": 8, "phase": "开播与下播", "ref": "OBS、V16、R12、N14", "name": "推流联动、接管已有推流、停止和本机录制", "entry": "创建直播、直播管理、房间管理 → OBS 与推流", "proof": "用同一份 OBS 连接代码在独立 OBS 32.1.2 中录制纯色场景，输出 MKV 共 73 帧。接管和切号保护使用模拟连接。", "step": "先在测试场景核对真实画面和声音。只在明确允许中断当前推流时测试接管。按计划验证开始、停止及本机录制。"}, {"n": 9, "phase": "直播中", "ref": "V07、P12", "name": "允许或关闭观众剪辑、打开当前直播剪辑", "entry": "创建直播、直播管理、房间管理 → OBS 与推流", "proof": "用随包 SDK 读取、关闭、恢复剪辑权限，核对跳转目标并拦截打开浏览器的操作。", "step": "用有权限的账号查看并记录原开关，允许时再切换和还原。核对当前场次剪辑页是否可用。"}, {"n": 10, "phase": "登录后", "ref": "V06、N04、R3.1 实房只读核对", "name": "采集房间和本人直播间切换", "entry": "弹幕管理 → 实时弹幕、直播管理", "proof": "本次联机　房间 UID 与平台返回一致，确认开播。游客接收的实时事件未串房，主页投桃未增加。　此前本机　采集房间 A 与 B 的样本只保留目标房间弹幕。本人主页桃子独立计入。", "step": "尚未在你的 R3 添加房间。换房前先关闭自动发言、公告和点歌反馈，按需自行切换。"}, {"n": 11, "phase": "直播中", "ref": "V06、P14、REHEARSAL、R3.1 实房只读核对", "name": "实时弹幕、主播发言与本地排练", "entry": "弹幕管理 → 实时弹幕、直播管理", "proof": "本次联机　R3.1 实房复测收到 1 条新弹幕和 3 次点赞，主播端和挂件各出现 4 条。10 条历史消息被过滤。　此前本机　随包 SDK 构造发送参数，消息停在测试接口。真实窗口排练 8 类事件并清除。", "step": "接收已实测。主播发送须在有意公开发言时另验。"}, {"n": 13, "phase": "直播中", "ref": "V06、V07、P12、R3.1 实房只读核对", "name": "直播间、开播或管理、剪辑入口、重连弹幕与网页", "entry": "弹幕管理 → 实时弹幕、直播管理", "proof": "本次联机　独立测试挂件断开并恢复，共接收 70 帧状态，未混入其他房间数据。　此前本机　拦截检查外部房间和剪辑链接，执行模拟房间重连、本机网页重连与管理页跳转。", "step": "还需核对实际采集连接的手动重连、管理页和剪辑入口。"}, {"n": 14, "phase": "直播中", "ref": "V08、P12、R3.1 实房只读核对", "name": "在线观众列表、房管标记、匿名观众", "entry": "弹幕管理 → 实时弹幕、直播管理", "proof": "本次联机　平台显示在线 107 人，该接口返回 50 条。47 条普通记录均有姓名与 UID，3 条匿名记录隐藏身份和房管标记。　此前本机　用随包 SDK 解析观众、房管、匿名观众和粉丝牌样本。匿名记录隐藏姓名、UID 和房管标记。", "step": "样本中没有房管标记和非零粉丝牌等级，待有适用样本再核对。"}, {"n": 15, "phase": "直播中", "ref": "V08、P12、R3.1 实房只读核对", "name": "贡献榜与守护榜", "entry": "弹幕管理 → 实时弹幕、直播管理", "proof": "本次联机　收到 34 次实时贡献榜推送，末次前三均有贡献值。修复 R3 守护榜空白，实读 50 条，等级、亲密度和排序均通过。　此前本机　验证按贡献量排序、实时榜优先和守护亲密度读取。", "step": "两榜读取已核对。建议在下一场将前三名与平台同一时刻画面对照。"}, {"n": 16, "phase": "本机", "ref": "LOCK、SIZE、R24", "name": "置顶、鼠标穿透、显隐、拖动、尺寸和快捷键", "entry": "弹幕管理 → 实时弹幕、直播管理", "proof": "真实挂件置顶、移动、切换穿透并注册和释放 3 个系统快捷键。125% 缩放下请求 374×298，窗口回读 376×299，内容区 375×299。", "step": "在你的显示器上拖动挂件，按 Ctrl+F1 显隐、Ctrl+F2 穿透、Ctrl+F3 关闭，检查热键冲突和实际尺寸。"}, {"n": 23, "phase": "授权互动", "ref": "V09、R13", "name": "房管列表、增删房管、踢出和主页", "entry": "弹幕管理 → 小本本、实时弹幕", "proof": "随包 SDK 构造房管、踢出及主页操作。切房后拒绝踢出请求。没有变更真实用户权限。", "step": "仅用同意测试的备用账号验证授权并恢复原状态。踢出会影响真实用户，如无专门测试条件请跳过。"}, {"n": 37, "phase": "可选服务", "ref": "V14、SAPI、QUEUE", "name": "系统朗读、讯飞、发音人、语速和音量", "entry": "弹幕管理 → 语音机器人", "proof": "Windows 中文语音以两种语速生成非静音 WAV，约 4.95 秒和 3.20 秒。讯飞只测试请求字段、分片及错误回执。", "step": "先用耳机试听本机中文发音、音量和语速。需要讯飞时只在本机填写凭据并试听，不发送密钥。"}, {"n": 39, "phase": "本机", "ref": "R10、R17、QUEUE", "name": "忽略本人、连读、队列、礼物门槛、关键词音效", "entry": "弹幕管理 → 语音机器人", "proof": "验证忽略本人、纯表情、关键词音效与礼物门槛。在静音 Electron 中通过实际队列播放 WAV，等待上限为 1 时依次播放 A、C。", "step": "戴耳机核对同人连读和关键词音效的听感，确认没有重复或压过麦克风。排练消息不会触发真实播报。"}, {"n": 40, "phase": "授权互动", "ref": "投桃监听 10 项、V06、N03", "name": "主页礼物监听、频率、手动检查、基线和去重", "entry": "房间管理 → 投桃目标、系统设置 → 系统设置", "proof": "覆盖基线、跨账号延迟、手动轮询、重复通知、香蕉排除和统计恢复。", "step": "等首次基线完成。自然收到新的主页投桃时对比实收、榜单和逐笔记录，再点手动检查确认不重复。不必付费造数据。"}, {"n": 46, "phase": "下播后", "ref": "V10、P05", "name": "直播 ID、历史场次、回放地址和旧列表导入", "entry": "房间管理 → 录像与复盘", "proof": "旧列表重复 ID 合并、非法 ID 拒绝、随包 SDK 解析测试回放清单。", "step": "选本人已有回放的场次，核对直播 ID、地址和可播放性。自有旧备份只用副本测试合并。"}, {"n": 47, "phase": "下播后", "ref": "V05、V10、N03", "name": "完播统计、外部复盘和本场桃子", "entry": "房间管理 → 录像与复盘", "proof": "核对六项平台统计字段、场次桃子及复盘链接。外部浏览器调用被拦截。", "step": "下播后对比平台统计、本场桃子和历史记录。外部复盘服务能否打开单独确认。"}, {"n": 50, "phase": "本机", "ref": "PLUGIN、R23、ROUTE", "name": "二代插件安装、目录、管理和开发文档", "entry": "插件管理及内置页签", "proof": "在独立二代配置中安装本地静态插件 ZIP，校验文件、列表及启停，卸载后确认目录移除。已打开开发文档页。", "step": "基础流程无需配合。若有自用第三方插件，按需验证其专用功能。"}, {"n": 51, "phase": "登录后", "ref": "V15、R21、R3.1 实房只读核对", "name": "房间 UID、本人入口、三套主题、头像和本房间粉丝牌", "entry": "插件管理 → 官方弹幕姬", "proof": "本次联机　默认、汉仪、兰亭三套主题均在二代页面内载入文字，字体各自生效。已核对开关参数、预览隔离和离页断开。　此前本机　验证 24 种房间、主题、头像和粉丝牌参数组合，拒绝非数字 UID。未访问官方页面。", "step": "主题、头像、粉丝牌开关请在有相应观众发言时继续目视核对。"}, {"n": 54, "phase": "授权互动", "ref": "V12、N13、P06", "name": "切歌、指定本人下一首、全局冷却和可选公开反馈", "entry": "插件管理 → 弹幕点歌台、歌回助手", "proof": "验证指定同一观众的待播歌曲、全局冷却、关闭反馈与切房。公开反馈停在测试接口。", "step": "让同意的观众排入两首歌，确认切歌与冷却。仅在允许公开回复时开启反馈，结束后关闭。"}, {"n": 55, "phase": "可选服务", "ref": "HTTP、R18", "name": "在线搜索、歌词、歌单导入、随机播放和自动下一首", "entry": "插件管理 → 弹幕点歌台、歌回助手", "proof": "本地 HTTP 服务通过程序实际搜索、歌单和歌词接口。随机选歌与自动下一首使用播放器替身验证。", "step": "只配置你有权使用的服务。测试一首可播放歌曲、歌单导入、随机播放与自动下一首。"}, {"n": 56, "phase": "可选服务", "ref": "AUDIO、R18", "name": "播放、暂停、拖动、手工字幕、翻译歌词和描边", "entry": "插件管理 → 弹幕点歌台、歌回助手", "proof": "Electron 静音解码本机音频并播放、暂停、拖到 1.2 秒及继续。验证手工字幕和模拟翻译歌词。", "step": "核对真实歌曲、翻译时间轴和 OBS 字幕描边。若服务器不支持音频范围请求，拖动可能回到开头。"}, {"n": 59, "phase": "授权互动", "ref": "V11、N06、R3.1 实房只读核对", "name": "礼物投票、读取礼物、资格消费和不可重复计票", "entry": "插件管理 → 弹幕投票", "proof": "本次联机　读取 48 种真实房间礼物，48 个编号各不相同，名称完整。　此前本机　修复随包 SDK 返回 giftID 时编号丢失。验证无资格、错礼物、一次性扣除、重复投票和重新获取资格。", "step": "本次未收到实际送礼事件。票权扣除与去重保留自动化结果，等待自然礼物，无需消费。"}, {"n": 63, "phase": "授权互动", "ref": "V13、N07", "name": "内容、周期、保存草稿、启动、停止与切房保护", "entry": "插件管理 → 公告", "proof": "验证草稿、周期边界、停止、切换房间与重启保护，未向平台发公告。", "step": "在允许公开发言时，用短测试公告核对一次发送并立即停止，下一周期不应再发。"}, {"n": 68, "phase": "本机", "ref": "PROBE、R13", "name": "选择推流程序、立即打开、同步启动和取消关联", "entry": "系统设置 → 直播偏好与备份", "proof": "真实程序通过系统启动测试小程序一次，重启后自动再启动一次并解除关联。文件选择用测试路径代替，未启动用户自己的推流程序。", "step": "选择实际推流工具，核对打开、随启动和取消关联。先确认外部程序不会自行推流。"}, {"n": 71, "phase": "本机", "ref": "RESTART、RESET、R19", "name": "快速重启、清理排练、恢复默认偏好、退出登录", "entry": "系统设置 → 直播偏好与备份", "proof": "真实二代副本以新进程重启，保留测试总数 718。实测清理排练与恢复默认偏好保留统计。退出使用游客与模拟账号。", "step": "非直播时先备份。如需验证登录缓存，手动退出并确认重启后为游客，再自行登录。不必重置日用配置。"}]</script>
+<script>
+const rows=JSON.parse(document.getElementById('source').textContent)
+const $=id=>document.getElementById(id),key='aclive-phase4-r3-review'
+const phases=['本机','登录后','开播前','开播与下播','直播中','授权互动','可选服务','下播后']
+const states=['待核对','通过','异常','暂缓']
+for(const v of phases)$('phase').add(new Option(v,v))
+for(const v of states)$('filter').add(new Option(v,v))
+$('phase').value=''
+$('filter').value=''
+let marks={}
+function load(obj){
+ if(obj.version!==key||!obj.marks||typeof obj.marks!=='object')throw Error()
+ const next={}
+ for(const row of rows){const v=obj.marks[row.n];if(v!==undefined){if(!states.includes(v))throw Error();next[row.n]=v}}
+ marks=next
+}
+try{const raw=localStorage.getItem(key);if(raw)load(JSON.parse(raw))}catch{$('notice').textContent='浏览器未启用本地存储，请用导出进度保存。'}
+const serialize=()=>JSON.stringify({version:key,marks},null,2)
+function persist(){try{localStorage.setItem(key,serialize())}catch{$('notice').textContent='此浏览器无法写入本地存储，离开前请导出进度。'}}
+function el(tag,text,cls){const n=document.createElement(tag);n.textContent=text||'';if(cls)n.className=cls;return n}
+function count(){
+ const values=rows.map(r=>marks[r.n]||states[0])
+ $('count').textContent=states.map(s=>s+' '+values.filter(v=>s===v).length).join('　')+'　共 28 项'
+ $('progress').value=values.filter(v=>v==='通过').length
+}
+function render(){
+ const items=$('items');items.replaceChildren()
+ for(const phase of phases)for(const r of rows){
+  const status=marks[r.n]||states[0]
+  if(r.phase!==phase||$('phase').value&&$('phase').value!==phase||$('filter').value&&$('filter').value!==status)continue
+  const card=el('article'),head=el('div','','row'),select=el('select')
+  card.dataset.status=status
+  select.setAttribute('aria-label','第 '+r.n+' 项验收结果')
+  for(const s of states)select.add(new Option(s,s))
+  select.value=status
+  select.onchange=()=>{marks[r.n]=select.value;persist();card.dataset.status=select.value;count();if($('filter').value)render()}
+  head.append(el('span','#'+String(r.n).padStart(2,'0')+' · '+phase,'tag'),el('b',r.name),select)
+  const detail=el('details')
+  detail.append(el('summary','已验证的部分及限制'),el('p',r.proof+'　'+r.ref))
+  card.append(head,el('p',r.entry,'entry'),el('p',r.step),detail);items.append(card)
+ }
+ count()
+}
+$('filter').onchange=$('phase').onchange=render
+$('export').onclick=()=>{
+ const a=el('a'),url=URL.createObjectURL(new Blob([serialize()],{type:'application/json'}))
+ a.href=url;a.download='ACLiveFrame-R3-验收进度.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+}
+$('import').onclick=()=>$('picker').click()
+$('picker').onchange=async e=>{
+ const file=e.target.files[0];e.target.value='';if(!file)return
+ try{if(file.size>32000)throw Error()
+ const obj=JSON.parse(await file.text())
+ if(Object.keys(marks).length&&!confirm('用文件中的验收进度替换当前记录？'))return
+ load(obj);persist();render();$('notice').textContent='已导入本机进度。'
+ }catch{$('notice').textContent='无法识别此文件，当前进度已保留。请选择 R3 验收进度 JSON。'}
+}
+$('print').onclick=()=>window.print()
+render()
+</script></html>

@@ -1,47 +1,38 @@
 <template>
-  <div class="grid-cell">
-    <t-card hover-shadow title="公告栏">
-      <div v-if="home.loading.A">
-        <t-skeleton :row-col="[[{ width: '100%' }],[{ width: '100%' }]]" />
-      </div>
-      <t-alert v-else-if="home.error.A" theme="error" :message="home.error.A" closeBtn @close="home.retryCard('A')"></t-alert>
-      <div v-else class="cell-body">
-        <div class="announcement" v-html="announcementText"></div>
-      </div>
-    </t-card>
-  </div>
-  
+ <div class="grid-cell">
+  <t-card title="公告栏" hover-shadow>
+   <template #actions><t-button size="small" variant="text" theme="primary" data-home-guide @click="openPilot('guide')">新手开播</t-button></template>
+   <div class="welcome">
+    <div class="intro">
+     <strong>{{state?.owner?'开播前，先核对画面和声音':'第一次用？可以先模拟一场'}}</strong>
+     <p>{{state?.owner?'自动配置 OBS 只核对并写入设置。选择一键开播并确认后，才会自动推流和公开直播。':'无需登录或安装插件。试试弹幕、投桃和抽奖，模拟数据不会计入正式榜单。'}}</p>
+    </div>
+    <button v-for="item in links" type="button" :key="item.path" :data-home-link="item.id" @click="$router.push(item.path)">
+     <b>{{item.title}}</b><span>{{item.text}}</span><span aria-hidden="true">›</span>
+    </button>
+   </div>
+   <NoticeFooter/>
+  </t-card>
+ </div>
 </template>
-
 <script setup lang="ts">
-import { useHomeStore } from '../../stores/home';
-import { computed } from 'vue';
-
-const home = useHomeStore();
-
-const announcementText = computed(() => `
-<b>欢迎使用 ACLiveFrame - 专为 AcFun 打造的开源直播工具框架！</b><br>🎯 核心功能<br>
-提供实时弹幕捕获、礼物统计、观众互动管理等专业直播工具，支持多房间并发监听和智能数据分析。<br>
-🔌 开放生态<br>
-基于模块化插件系统，可开发弹幕弹窗、礼物提醒等自定义功能插件<br>
-🚀 快速开始<br>
-1. 扫码登录 AcFun 账号<br>
-2. 安装所需功能插件<br>
-3. 开始直播！
-`.replace(/\n/g, ''));
+import NoticeFooter from './NoticeFooter.vue'
+import {state} from '../../stores/studio'
+import {openPilot} from '../../stores/pilot'
+const links=[
+ {id:'migrate',title:'从一代迁移',text:'自动查找，预览后再导入',path:'/system/settings?tab=migrate'},
+ {id:'simulation',title:'模拟直播',text:'试试互动和八路挂件',path:'/live/room?tab=simulation'},
+ {id:'skin',title:'换弹幕皮肤',text:'4 款新皮肤，先预览再应用',path:'/live/danmu?tab=skin'},
+ {id:'sc',title:'设置超级聊',text:'投桃和礼物可以分开设置',path:'/live/danmu?tab=sc'},
+ {id:'peach',title:'投桃管理',text:'设置每日目标和贡献榜人数',path:'/live/danmu?tab=peach'}
+]
 </script>
-
 <style scoped>
-.cell-body { flex: 1; }
-.announcement {
-  margin-bottom: 12px;
-  color: var(--td-text-color-primary);
-  font-size: 14px;
-  line-height: 1.6;
-  max-height: 400px;
-  overflow-y: auto;
-}
-.announcement br {
-  margin-bottom: 8px;
-}
+.welcome{display:grid;gap:2px;margin-bottom:9px}
+.intro{padding:9px 11px;border-radius:7px;background:var(--td-brand-color-light);color:var(--td-brand-color-active);margin-bottom:4px}
+p{color:var(--td-text-color-secondary);line-height:1.55;margin:4px 0 0;font-size:13px}
+.welcome button{display:grid;grid-template-columns:6em 1fr auto;text-align:left;font:inherit;align-items:center;background:none;border:0;border-radius:6px;gap:8px;padding:6px 8px;cursor:pointer;color:var(--td-text-color-primary)}
+.welcome button span{color:var(--td-text-color-secondary);font-size:12px;line-height:1.4}
+.welcome button span:last-child{font-size:18px;line-height:1;color:var(--td-brand-color)}
+.welcome button:hover,.welcome button:focus-visible{background:var(--td-bg-color-container-hover)}
 </style>

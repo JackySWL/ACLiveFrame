@@ -21,7 +21,8 @@ export class PluginSseConnectionManager {
   private static instance: PluginSseConnectionManager;
   // Map<pluginId, Map<type, Map<clientId, connection>>>
   private connections: Map<string, Map<PluginSseType, Map<string, PluginSseConnection>>> = new Map();
-  private sweeperStarted = false;
+  private sweeper?:NodeJS.Timeout;
+  private idleMs=0;
   private readonly reporter = SseErrorReporter.getInstance();
 
   public static getInstance(): PluginSseConnectionManager {
@@ -81,11 +82,15 @@ export class PluginSseConnectionManager {
     }
     const typeConnections = pluginConnections.get(type)!;
 
+    const previous=typeConnections.get(clientId);
+    if(previous?.response===response)return true;
     typeConnections.set(clientId, conn);
+    if(previous){try{previous.response.end()}catch{}}
+    if(this.idleMs)this.ensureSweeper(this.idleMs);
 
     // 监听连接关闭
-    response.on("close", () => {
-      this.unregister(pluginId, type, clientId);
+    response.once("close", () => {
+      if(this.getConnection(pluginId,type,clientId)===conn)this.unregister(pluginId,type,clientId);
     });
 
     return true;
@@ -109,6 +114,7 @@ export class PluginSseConnectionManager {
     }
     if (pluginConnections.size === 0) {
       this.connections.delete(pluginId);
+      if(!this.connections.size && this.sweeper){clearInterval(this.sweeper);this.sweeper=undefined}
     }
   }
 
@@ -177,6 +183,7 @@ export class PluginSseConnectionManager {
   ): number {
     const connections = this.getConnections(pluginId, type);
     let sent = 0;
+    let frame:string|undefined;
 
     for (const conn of connections) {
       // 排除发送者自己
@@ -185,26 +192,31 @@ export class PluginSseConnectionManager {
       }
 
       try {
-        // 使用消息中的 kind 作为 event 类型，如果没有则使用 "message"
-        const kind = String(message?.kind || "message").toLowerCase();
-        const data = JSON.stringify(message);
+        if(conn.response.writableNeedDrain){
+          if(++conn.droppedSinceLastOk>100)throw Error('backpressure');
+          continue;
+        }
+        if(frame===undefined){
+          const kind=String(message?.kind||'message').replace(/[\r\n]/g,'').toLowerCase();
+          frame='event: '+kind+'\ndata: '+JSON.stringify(message)+'\n\n';
+        }
         if (conn.response.writableEnded || conn.response.writableFinished || (conn.response as any).destroyed) {
           throw new Error("response_closed");
         }
-        conn.response.write(`event: ${kind}\n`);
-        conn.response.write(`data: ${data}\n\n`);
+        conn.response.write(frame);
         conn.lastActivityAt = Date.now();
         conn.droppedSinceLastOk = 0;
         sent++;
       } catch (e) {
-        if (onError) onError(conn, e);
+        try{onError?.(conn,e)}catch{}
+        try{conn.response.end()}catch{}
         this.reporter.warn("send_failed", {
           pluginId,
           type,
           clientId: conn.clientId,
           error: e,
         });
-        this.unregister(pluginId, type, conn.clientId);
+        if(this.getConnection(pluginId,type,conn.clientId)===conn)this.unregister(pluginId, type, conn.clientId);
       }
     }
 
@@ -262,18 +274,19 @@ export class PluginSseConnectionManager {
   }
 
   public ensureSweeper(idleMs: number): void {
-    if (this.sweeperStarted) return;
-    this.sweeperStarted = true;
-    setInterval(() => {
+    this.idleMs=Number.isFinite(idleMs)?Math.max(1000,idleMs):30000;
+    if(this.sweeper || !this.connections.size)return;
+    this.sweeper=setInterval(() => {
       try {
-        const { closed } = this.sweepIdleConnections(idleMs);
+        const { closed } = this.sweepIdleConnections(this.idleMs);
         if (closed > 0) {
           this.reporter.warn("sse_sweep_closed", { reason: "idle_timeout", meta: { closed, idleMs } });
         }
       } catch (error) {
         this.reporter.error("sse_sweep_failed", { error });
       }
-    }, Math.max(1000, Math.floor(idleMs / 2)));
+    }, Math.max(1000, Math.floor(this.idleMs / 2)));
+    this.sweeper.unref?.();
   }
 
   /**
@@ -298,7 +311,7 @@ export class PluginSseConnectionManager {
           closed += 1;
         }
       }
-      this.reporter.info("plugin_connections_closed", { pluginId, count: closed });
+      this.reporter.info("plugin_connections_closed", { pluginId, meta: { count: closed } });
     } catch (error) {
       this.reporter.warn("plugin_connections_close_failed", { pluginId, error });
     }

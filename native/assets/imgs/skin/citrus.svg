@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 88 60" fill="none">
+ <g stroke="#a8663d" stroke-width="1.25" opacity=".57">
+  <path d="M1 24C13 8 19 34 34 20M2 31C14 15 20 41 35 27M5 38C17 22 23 48 38 34"/>
+  <circle cx="32" cy="28" r="14"/><circle cx="32" cy="28" r="11"/>
+ </g>
+ <g transform="rotate(10 52 29)">
+  <rect x="31" y="6" width="40" height="48" rx="4" fill="#ef995e" opacity=".35"/>
+  <rect x="30" y="4" width="40" height="48" rx="3" fill="#fffbef" stroke="#fffbef" stroke-width="5" stroke-dasharray="3 2"/>
+  <rect x="32" y="6" width="36" height="44" rx="2" fill="#ffe6b7" stroke="#f49346" stroke-width="1.2"/>
+  <path d="M49 18Q47 9 36 12Q42 22 49 18M51 19Q53 8 63 10Q60 19 51 19" fill="#74a763"/>
+  <path d="M48 22L51 12" stroke="#3b7947" stroke-width="2"/>
+  <circle cx="50" cy="31" r="13.5" fill="#ffaf30" stroke="#eb741e" stroke-width="1.5"/>
+  <circle cx="50" cy="31" r="10.5" fill="#ff8a29" stroke="#fff6ce" stroke-width="2"/>
+  <path d="M40 31H60M50 21V41M43 24L57 38M43 38L57 24" stroke="#ffedb2" stroke-width="1.4"/>
+  <circle cx="50" cy="31" r="2" fill="#fff5cb"/>
+ </g>
+ <path d="M20 42l2 5 5 1-5 2-2 5-2-5-5-2 5-1ZM79 8l1 4 4 1-4 1-1 4-1-4-4-1 4-1Z" fill="#f49131"/>
+</svg>

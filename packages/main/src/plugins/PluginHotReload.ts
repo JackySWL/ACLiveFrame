@@ -1,6 +1,6 @@
 import { EventEmitter } from 'events';
 import { watch, FSWatcher } from 'chokidar';
-import { join, dirname } from 'path';
+import { join, dirname, matchesGlob, relative } from 'path';
 import { existsSync, statSync, readFileSync } from 'fs';
 import * as crypto from 'crypto';
 import { pluginLogger } from './PluginLogger';
@@ -167,9 +167,12 @@ export class PluginHotReloadManager extends EventEmitter {
     }
 
     try {
+      const globs = this.config.ignorePatterns.map(pattern => pattern.replaceAll('\\','/'))
       const watcher = watch(pluginPath, {
-        // chokidar supports array patterns at runtime; typings may be narrower in some versions
-        ignored: this.config.ignorePatterns as any,
+        ignored: (file: string) => {
+          const rel = relative(pluginPath,file).replaceAll('\\','/')
+          return !!rel && globs.some(g => matchesGlob(rel,g) || (g.endsWith('/**') && matchesGlob(rel,g.slice(0,-3))))
+        },
         persistent: true,
         ignoreInitial: true,
         followSymlinks: false,
@@ -184,7 +187,7 @@ export class PluginHotReloadManager extends EventEmitter {
       // 监听错误事件
       watcher.on('error', (error) => {
         pluginLogger.error('File watcher error', pluginId);
-        this.emit('watch-error', { pluginId, error: error.message });
+        this.emit('watch-error', { pluginId, error: error instanceof Error ? error.message : String(error) });
       });
 
       this.watchers.set(pluginId, watcher);

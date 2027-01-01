@@ -2,7 +2,7 @@
   <div class="overlay-frame-plugin-page">
     <div class="content">
       <WujieVue
-        v-if="isWujie"
+        v-if="isWujie && wujieName && wujieUrl"
         :key="uiKey"
         :name="wujieName"
         :url="wujieUrl"

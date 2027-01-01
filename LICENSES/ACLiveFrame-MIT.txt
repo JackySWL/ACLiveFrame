@@ -1,0 +1,29 @@
+ACLiveFrame · R5.3.0 社区修改版　|　来源及许可说明
+
+社区维护版本。未获 AcFun 官方背书。
+二代上游　ACFUN-FOSS / ACLiveFrame
+项目地址　https://github.com/ACFUN-FOSS/ACLiveFrame
+上游包作者字段　肥群主
+本机参考提交　4994dbd6b76bbf1bd0b7a5e6d04aff1c34a80335
+上游 README 标注 MIT。下方保留 MIT 许可条件和免责条款全文。作者字段按原项目记录，未据此另行推定版权年份或权利人。上游历史中另有模板许可，随附历史原件只覆盖该声明所指材料。
+
+本次整合保留一代兼容代码的原 LICENSE 和各第三方组件的版权及许可声明。完整变更、来源和其他说明请同时阅读程序目录的 NOTICE.md、LICENSE、THIRD-PARTY.txt、CHANGELOG.md 和 licenses 文件夹。对应源码和构建资料随本次程序一起提供，不含签名私钥或用户账号数据。
+
+ACLiveFrame · MIT License
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

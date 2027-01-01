@@ -1,6 +1,7 @@
 <template>
   <div class="grid-cell">
     <t-card hover-shadow title="账号">
+      <template #actions><t-button size="small" theme="primary" variant="text" @click="$router.push('/live/room?tab=obs')">OBS 连接</t-button></template>
       <div v-if="home.loading.B">
         <t-skeleton :row-col="[[{ width: '100%' }],[{ width: '70%' }],[{ width: '100%' }]]" />
       </div>
@@ -115,12 +116,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch, nextTick } from 'vue';
-import { useRoute } from 'vue-router';
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { useAccountStore } from '../../stores/account';
 import { useHomeStore } from '../../stores/home';
 import { formatCompact } from '../../utils/format';
 
+const router = useRouter();
 const accountStore = useAccountStore();
 const home = useHomeStore();
 
@@ -165,7 +167,6 @@ const tryOpenQrByRoute = () => {
     showQrLogin();
   }
 };
-tryOpenQrByRoute();
 onMounted(async () => {
   await nextTick();
   tryOpenQrByRoute();
@@ -181,140 +182,99 @@ watch(() => route.fullPath, (p) => {
   }
 });
 
-async function generateQrCode() {
-  qrSession.value.status = 'loading';
-  if (qrCountdownTimer) { clearInterval(qrCountdownTimer); qrCountdownTimer = null; }
-  if (qrSession.value.pollInterval) { clearInterval(qrSession.value.pollInterval); qrSession.value.pollInterval = null; }
-  try {
-    try { await window.electronApi?.login.qrCancel(); } catch {}
-    const result = await window.electronApi?.login.qrStart();
-    if ('error' in result) throw new Error(result.error);
-    if ('qrCodeDataUrl' in result) {
-      qrSession.value.qrDataUrl = result.qrCodeDataUrl;
-      qrSession.value.status = 'waiting';
-      const expireAtMs = (result as any).expireAt ?? (typeof (result as any).expiresIn === 'number' ? Date.now() + (result as any).expiresIn * 1000 : undefined);
-      qrSession.value.expireAt = typeof expireAtMs === 'number' ? new Date(expireAtMs) : null;
-      if (qrSession.value.expireAt) startQrCountdown();
-      startQrPolling();
-    } else {
-      throw new Error('获取登录二维码失败');
-    }
-  } catch (error) {
-    console.error('生成二维码失败:', error);
-    qrSession.value.status = 'error';
-    try { window.electronApi?.popup.toast(`二维码生成失败: ${String((error as any)?.message || error)}`); } catch {}
-    // 轻量自动重试一次
-    try {
-      await new Promise(r => setTimeout(r, 1000));
-      const retry = await window.electronApi?.login.qrStart();
-      if ('qrCodeDataUrl' in retry) {
-        qrSession.value.qrDataUrl = retry.qrCodeDataUrl;
-        qrSession.value.status = 'waiting';
-        const expireAtMs = (retry as any).expireAt ?? (typeof (retry as any).expiresIn === 'number' ? Date.now() + (retry as any).expiresIn * 1000 : undefined);
-        qrSession.value.expireAt = typeof expireAtMs === 'number' ? new Date(expireAtMs) : null;
-        if (qrSession.value.expireAt) startQrCountdown();
-        startQrPolling();
-      }
-    } catch {}
+let generation=0
+let pendingTimer:ReturnType<typeof setTimeout>|undefined
+function resetTimers(){
+  if(pendingTimer)clearTimeout(pendingTimer)
+  if(qrCountdownTimer)clearInterval(qrCountdownTimer)
+  if(qrSession.value.pollInterval)clearInterval(qrSession.value.pollInterval)
+  pendingTimer=undefined
+  qrCountdownTimer=null
+  qrSession.value.pollInterval=null
+}
+const validSession=(id:number)=>generation===id&&qrDialogVisible.value
+function dismiss(){
+  const needsCancel=!['idle','success'].includes(qrSession.value.status)
+  generation++
+  resetTimers()
+  Object.assign(qrSession.value,{status:'idle',expireAt:null,sessionId:'',qrDataUrl:''})
+  if(needsCancel)void window.electronApi?.login.qrCancel().catch(()=>{})
+}
+watch(qrDialogVisible,open=>{if(!open)dismiss()},{flush:'sync'})
+onUnmounted(dismiss)
+
+async function generateQrCode(retry=false){
+  if(!qrDialogVisible.value)return
+  resetTimers()
+  const id=++generation
+  Object.assign(qrSession.value,{status:'loading',qrDataUrl:'',expireAt:null})
+  try{
+    try{await window.electronApi?.login.qrCancel()}catch{}
+    if(!validSession(id))return
+    const result=await window.electronApi?.login.qrStart()
+    if(!validSession(id))return
+    if(!result || !('qrCodeDataUrl' in result)||!result.qrCodeDataUrl)throw Error((result as any)?.error||'二维码为空')
+    const expiresAt=Number((result as any).expireAt)
+    const expiresIn=Number((result as any).expiresIn)
+    const deadline=expiresAt>0?expiresAt:Date.now()+(Number.isFinite(expiresIn)&&expiresIn>0?expiresIn:300)*1000
+    currentTime.value=new Date()
+    Object.assign(qrSession.value,{status:'waiting',qrDataUrl:result.qrCodeDataUrl,expireAt:new Date(deadline)})
+    startQrPolling(id,deadline)
+  }catch{
+    if(!validSession(id))return
+    if(!retry)pendingTimer=setTimeout(()=>{if(validSession(id))void generateQrCode(true)},1000)
+    else{qrSession.value.status='error';window.electronApi?.popup.toast('二维码获取失败，请稍后刷新')}
   }
 }
 
-const startQrPolling = () => {
-  let pollInterval: NodeJS.Timeout;
-  let retryCount = 0;
-  const maxRetries = 3;
-  const poll = async () => {
-    if (qrSession.value.status !== 'waiting' && qrSession.value.status !== 'scanned') { clearInterval(pollInterval); return; }
-    try {
-      const result = await window.electronApi?.login.qrCheck();
-      retryCount = 0;
-      if (result.success && result.tokenInfo) {
-        qrSession.value.status = 'success';
-        if (qrCountdownTimer) { clearInterval(qrCountdownTimer); qrCountdownTimer = null; }
-        if (qrSession.value.pollInterval) { clearInterval(qrSession.value.pollInterval); qrSession.value.pollInterval = null; }
-        try {
-          const finalize = await window.electronApi?.login.qrFinalize();
-          const info = finalize.success && finalize.tokenInfo ? finalize.tokenInfo : result.tokenInfo;
-          await accountStore.handleLoginSuccess(info);
-        } catch (e) {
-          console.warn('Finalize 调用失败，回退使用 check 的 tokenInfo');
-          await accountStore.handleLoginSuccess(result.tokenInfo);
-        }
-        setTimeout(() => { qrDialogVisible.value = false; qrSession.value.status = 'idle'; }, 1000);
-        clearInterval(pollInterval);
-      } else if (result.error) {
-        if (result.error.includes('请等待用户确认') || result.error.includes('已扫码')) {
-          qrSession.value.status = 'scanned';
-        } else if (result.error.includes('expired') || result.error.includes('过期')) {
-          qrSession.value.status = 'expired';
-          if (qrCountdownTimer) { clearInterval(qrCountdownTimer); qrCountdownTimer = null; }
-          if (qrSession.value.pollInterval) { clearInterval(qrSession.value.pollInterval); qrSession.value.pollInterval = null; }
-          clearInterval(pollInterval);
-        } else if (result.error.includes('cancelled') || result.error.includes('取消')) {
-          qrSession.value.status = 'error';
-          if (qrCountdownTimer) { clearInterval(qrCountdownTimer); qrCountdownTimer = null; }
-          if (qrSession.value.pollInterval) { clearInterval(qrSession.value.pollInterval); qrSession.value.pollInterval = null; }
-          clearInterval(pollInterval);
-        } else if (
-          result.error.includes('请等待用户扫描') ||
-          result.error.includes('请等待用户操作') ||
-          result.error.includes('二维码状态为') ||
-          result.error.includes('API错误') ||
-          result.error.includes('No token info received') ||
-          result.error.includes('result: 10') ||
-          result.error.includes('代码: 10') ||
-          result.error.includes('client error') ||
-          result.error.includes('API调用失败')
-        ) {
-          // 正常等待状态，继续轮询
-        } else {
-          console.error('QR login error:', result.error);
-          qrSession.value.status = 'error';
-          if (qrCountdownTimer) { clearInterval(qrCountdownTimer); qrCountdownTimer = null; }
-          if (qrSession.value.pollInterval) { clearInterval(qrSession.value.pollInterval); qrSession.value.pollInterval = null; }
-          clearInterval(pollInterval);
-        }
+function startQrPolling(id:number,deadline:number){
+  let busy=false,retries=0
+  const stop=(status:'error'|'expired')=>{
+    if(!validSession(id))return
+    resetTimers()
+    qrSession.value.status=status
+    if(status==='expired')pendingTimer=setTimeout(()=>{if(validSession(id))void generateQrCode()},1000)
+  }
+  const poll=async()=>{
+    if(busy||!validSession(id)||Date.now()>=deadline)return
+    busy=true
+    try{
+      const result=await window.electronApi?.login.qrCheck()
+      if(!validSession(id)||qrSession.value.status==='expired')return
+      if(result?.success&&result.tokenInfo){
+        resetTimers()
+        const finalized=await window.electronApi?.login.qrFinalize().catch(()=>undefined)
+        if(!validSession(id))return
+        await accountStore.handleLoginSuccess(finalized?.success&&finalized.tokenInfo?finalized.tokenInfo:result.tokenInfo)
+        if(!validSession(id))return
+        if(!accountStore.isLoggedIn){stop('error');return}
+        qrSession.value.status='success'
+        pendingTimer=setTimeout(()=>{
+          if(!validSession(id))return
+          qrDialogVisible.value=false
+          if(route.query.next==='migrate'&&route.path==='/home')void router.replace('/system/settings?tab=migrate')
+        },1000)
+        return
       }
-    } catch (error) {
-      console.error('轮询登录状态失败:', error);
-      retryCount++;
-      if (retryCount >= maxRetries) {
-        console.error(`轮询失败次数过多 (${maxRetries}次)，停止轮询`);
-        qrSession.value.status = 'error';
-        clearInterval(pollInterval);
-      }
-    }
-  };
-  pollInterval = setInterval(poll, 2000);
-  qrSession.value.pollInterval = pollInterval;
-};
-
-const startQrCountdown = () => {
-  qrCountdownTimer = setInterval(() => {
-    if (!qrSession.value.expireAt) return;
-    currentTime.value = new Date();
-    const now = currentTime.value;
-    if (now >= qrSession.value.expireAt) {
-      qrSession.value.status = 'expired';
-      if (qrCountdownTimer) { clearInterval(qrCountdownTimer); qrCountdownTimer = null; }
-      if (qrSession.value.pollInterval) { clearInterval(qrSession.value.pollInterval); qrSession.value.pollInterval = null; }
-      setTimeout(() => { generateQrCode(); }, 1000);
-    }
-  }, 1000);
-};
-
-const refreshQrCode = () => { generateQrCode(); };
-
-const cancelQrLogin = async () => {
-  try { await window.electronApi?.login.qrCancel(); } catch {}
-  qrDialogVisible.value = false;
-  qrSession.value.status = 'idle';
-  if (qrCountdownTimer) { clearInterval(qrCountdownTimer); qrCountdownTimer = null; }
-  if (qrSession.value.pollInterval) { clearInterval(qrSession.value.pollInterval); qrSession.value.pollInterval = null; }
-  qrSession.value.sessionId = '';
-  qrSession.value.qrDataUrl = '';
-  qrSession.value.expireAt = null;
-};
+      retries=0
+      const note=String(result?.error||'')
+      if(/请等待用户确认|已扫码/.test(note))qrSession.value.status='scanned'
+      else if(/expired|过期/i.test(note))stop('expired')
+      else if(/cancelled|取消/i.test(note))stop('error')
+      else if(note&&!/请等待用户扫描|请等待用户操作|二维码状态为|API错误|No token info received|result: 10|代码: 10|client error|API调用失败/.test(note))stop('error')
+    }catch{
+      if(validSession(id)&&(!qrSession.value.pollInterval||++retries>=3))stop('error')
+    }finally{busy=false}
+  }
+  qrSession.value.pollInterval=setInterval(poll,2000)
+  qrCountdownTimer=setInterval(()=>{
+    if(!validSession(id))return
+    currentTime.value=new Date()
+    if(currentTime.value.getTime()>=deadline)stop('expired')
+  },1000)
+}
+const refreshQrCode=()=>{void generateQrCode()}
+const cancelQrLogin=()=>{qrDialogVisible.value=false}
 
 const logout = async () => { await accountStore.logout(); };
 

@@ -1,21 +1,26 @@
 <template>
   <div
     id="app"
-    :class="{ 'theme-light': uiStore.theme === 'light', 'theme-dark': uiStore.theme === 'dark' }"
+    :class="{ 'studio-eco':pilot.pace==='eco', 'theme-light': uiStore.theme === 'light', 'theme-dark': uiStore.theme === 'dark' }"
   >
     <LayoutShell />
   </div>
 </template>
 
 <script setup lang="ts">
+import {pilot} from './stores/pilot'
 import LayoutShell from './layouts/LayoutShell.vue';
 import { useUiStore } from './stores/ui';
 
+import { useStudio } from './stores/studio'
 const uiStore = useUiStore();
+useStudio()
 // 保持空脚本，仅负责布局与主题
 </script>
 
 <style>
+.studio-eco *:not(.t-loading__gradient-conic) { transition-duration:0s !important; scroll-behavior:auto !important; backdrop-filter:none !important }
+.studio-eco .studio-preview *, .studio-eco .room-icon {animation:none!important}
 /* 全局样式重置 */
 * {
   margin: 0;
@@ -113,6 +118,34 @@ html, body {
   --td-shadow-3: 0 6px 30px 5px rgba(0, 0, 0, 0.3);
 }
 
+/* Help content and teleported assistant dialogs share readable dark shortcuts. */
+html[data-theme="dark"] :is(.home-page,.pilot-entry,.pilot,.rescue,.api-docs,.license-panel){
+  --td-brand-color:#9fc4ff;
+  --td-brand-color-light:#20385e;
+  --td-brand-color-active:#c5deff;
+  --td-brand-color-focus:#628cd1;
+  --td-success-color-7:#68e5b1;
+  --td-warning-color-7:#ffbf78;
+  --td-bg-color-secondarycontainer:#454956;
+  --td-bg-color-specialcomponent:#313540;
+  --td-border-level-2-color:#6b7280;
+}
+html[data-theme="dark"] :is(.home-page,.pilot,.rescue,.api-docs) .t-button--variant-base.t-button--theme-primary{
+  --td-brand-color:#2c5fcf;
+  --td-brand-color-hover:#356bd5;
+  --td-brand-color-active:#214da8;
+  --td-brand-color-disabled:#3b506f;
+  color:#fff;
+}
+html[data-theme="dark"] :is(.home-page,.pilot,.rescue,.api-docs) .t-button--variant-outline:not(.t-is-disabled){
+  background:var(--td-bg-color-container);
+  color:var(--td-text-color-primary);
+}
+html[data-theme="dark"] :is(.home-page,.pilot,.rescue,.api-docs) .t-button--variant-outline:not(.t-is-disabled):hover{
+  background:var(--td-bg-color-container-hover);
+}
+html[data-theme="dark"] .pilot .t-switch.t-is-checked{background:#3062c9}
+html[data-theme="dark"] .rescue .badge.idle{color:#e6e9ef}
 /* 全局t-card无边框样式 */
 .t-card {
   border: none !important;

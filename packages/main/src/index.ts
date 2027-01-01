@@ -17,42 +17,11 @@ import { DiagnosticsService } from './logging/DiagnosticsService';
 import { getLogManager, LogManager } from './logging/LogManager';
 import { ConsoleManager } from './console/ConsoleManager';
 import { acfunDanmuModule } from './adapter/AcfunDanmuModule';
+import { PeachGiftMonitor } from './adapter/PeachGiftMonitor';
 import { installVueDevtools } from './bootstrap/ChromeDevToolsExtension';
 import path from 'path';
 import { DataManager } from './persistence/DataManager';
 import * as fs from 'fs';
-
-// 检查是否具有管理员权限的函数
-const isAdmin = () => {
-  if (process.platform !== 'win32') return true; // 非Windows平台默认认为有权限
-  try {
-    const { execSync } = require('child_process');
-    execSync('net session', { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-// 请求管理员权限的函数
-const requestAdminPrivileges = () => {
-  if (process.platform !== 'win32' || isAdmin()) return;
-
-  const { exec } = require('child_process');
-  const appPath = app.getPath('exe');
-  const args = process.argv.slice(1);
-  const argsString = args.map(arg => `"${arg}"`).join(',');
-  const ArgumentList = argsString ? ` -ArgumentList ${argsString}` : '';
-  const command = `Start-Process -FilePath "${appPath}" ${ArgumentList} -Verb RunAs`;
-
-  exec(`powershell -Command "${command}"`, (err: any) => {
-    if (err) {
-      console.error('[Main] 重启失败:', err);
-    } else {
-      app.quit();
-    }
-  });
-};
 
 // Make windowManager available at module scope so app-level handlers can access it
 let windowManager: WindowManager | null = null;
@@ -70,7 +39,7 @@ const applyUserDataRedirect = () => {
     if (fs.existsSync(confPath)) {
       const raw = fs.readFileSync(confPath, 'utf8');
       const parsed = JSON.parse(raw || '{}');
-      const dir = parsed['config.dir'];
+      const dir = parsed.config?.dir ?? parsed['config.dir'];
       if (typeof dir === 'string' && dir.trim().length > 0 && dir !== defaultUserData) {
         try { app.setPath('userData', dir); } catch { }
       }
@@ -81,14 +50,14 @@ const applyUserDataRedirect = () => {
 async function main() {
   try {
     if (process.platform === 'win32') {
-      const appId = 'acfun.live.toolbox';
+      const appId = 'acfun.live.toolbox.phase6.internal';
       try { app.setAppUserModelId(appId); } catch { }
       try { console.log('[Main] AppUserModelId set to', appId); } catch { }
     }
   } catch { }
 
   // 检查并请求管理员权限
-  requestAdminPrivileges();
+  // Application runs with ordinary user permissions.
 
   applyUserDataRedirect();
   try {
@@ -112,7 +81,7 @@ async function main() {
             lm.addLog('main', message, 'info');
           }
         } catch { }
-        try { orig.log.apply(console, args); } catch { }
+        try { if (!app.isPackaged) orig.log.apply(console, args); } catch { }
       };
 
       console.info = (...args: any[]) => {
@@ -129,7 +98,7 @@ async function main() {
             lm.addLog('main', message, 'info');
           }
         } catch { }
-        try { orig.info.apply(console, args); } catch { }
+        try { if (!app.isPackaged) orig.info.apply(console, args); } catch { }
       };
 
       console.warn = (...args: any[]) => {
@@ -146,7 +115,7 @@ async function main() {
             lm.addLog('main', message, 'warn');
           }
         } catch { }
-        try { orig.warn.apply(console, args); } catch { }
+        try { if (!app.isPackaged) orig.warn.apply(console, args); } catch { }
       };
 
       console.error = (...args: any[]) => {
@@ -163,7 +132,7 @@ async function main() {
             lm.addLog('main', message, 'error');
           }
         } catch { }
-        try { orig.error.apply(console, args); } catch { }
+        try { if (!app.isPackaged) orig.error.apply(console, args); } catch { }
       };
 
       console.debug = (...args: any[]) => {
@@ -180,7 +149,7 @@ async function main() {
             lm.addLog('main', message, 'debug');
           }
         } catch { }
-        try { orig.debug.apply(console, args); } catch { }
+        try { if (!app.isPackaged) orig.debug.apply(console, args); } catch { }
       };
     }, 1000); // Delay interception to avoid early initialization loops
   } catch { }
@@ -196,7 +165,17 @@ async function main() {
   await databaseManager.initialize();
   const logManager = getLogManager();
 
-  const roomManager = new RoomManager(null as any, databaseManager);
+  const {createRequire} = await import("node:module");
+  const external = createRequire(path.join(app.getAppPath(), 'package.json'));
+  const distribution = external('./native/distribution.cjs');
+  const hostOnlyPeaches = distribution.audiencePeach !== true;
+  let studio: any;
+  const roomManager = new RoomManager(null as any, databaseManager, hostOnlyPeaches ? event => {
+    if (!distribution.isPeachEvent(event)) return false;
+    if (!studio) throw new Error('投桃后台未就绪');
+    studio.receive(event);
+    return true;
+  } : undefined);
 
   // 初始化配置与插件系统
   const configManager = new ConfigManager();
@@ -218,6 +197,13 @@ async function main() {
   const tokenManager = TokenManager.getInstance();
   await tokenManager.initialize();
 
+  const peachGiftMonitor = new PeachGiftMonitor({
+    tokenManager,
+    roomManager,
+    configManager,
+    logManager,
+  });
+
   const pluginManager = new PluginManager({
     apiServer: null as any, // 临时设置，稍后更新
     roomManager,
@@ -238,7 +224,7 @@ async function main() {
   });
 
   // 初始化API服务器，传入所有必要的管理器
-  const apiServer = new ApiServer({ port: apiPort }, databaseManager, diagnosticsService, overlayManager, consoleManager);
+  const apiServer = new ApiServer({ port: apiPort, hostOnlyPeaches }, databaseManager, diagnosticsService, overlayManager, consoleManager);
   apiServer.setRoomManager(roomManager);
 
   // 更新管理器中的apiServer引用
@@ -255,6 +241,7 @@ async function main() {
 
   // 注入窗口管理器以支持HTTP窗口控制与弹窗
   apiServer.setWindowManagers(windowManager, pluginWindowManager);
+  apiServer.setPeachGiftMonitor(peachGiftMonitor);
 
   try {
     await apiServer.start();
@@ -263,26 +250,8 @@ async function main() {
     // Continue startup without blocking renderer/main process
   }
 
-  try {
-    const ud = app.getPath('userData');
-    const cfgPath = path.join(ud, 'config.json');
-    console.info('[Main] userData path=', ud);
-    try {
-      if (fs.existsSync(cfgPath)) {
-        const raw = fs.readFileSync(cfgPath, 'utf-8');
-        const json = JSON.parse(raw || '{}');
-        console.info('[Main] config.json keys=', Object.keys(json));
-      } else {
-        console.info('[Main] config.json not found at userData path');
-      }
-    } catch { }
-  } catch { }
 
   console.info('[Main] Server ready → loading plugins');
-  try {
-    const pluginsCfg = configManager.get<any>('plugins', {});
-    console.info('[Main] Persisted plugins config snapshot=', pluginsCfg);
-  } catch { }
   try {
     pluginManager.loadInstalledPlugins();
   } catch (e) {
@@ -309,24 +278,34 @@ async function main() {
     configManager,
     logManager,
     diagnosticsService,
-    databaseManager
+    databaseManager,
+    peachGiftMonitor
   );
 
+  // Feature modules live beside packages/ in this workspace and the unpacked app.
+  try {
+    studio = external('./native/host.cjs').install({
+      tokenManager, roomManager, peachGiftMonitor, databaseManager,
+      getMainWindow: () => windowManager?.getMainWindow()
+    });
+  } catch (error) { console.error('直播功能初始化失败', error); }
+
   // --- 4. Start API Server ---
+  if (!hostOnlyPeaches || studio) peachGiftMonitor.start();
   roomManager.on('event', (event) => {
-    console.log(`[DANMU-FORWARD] MainProcess - 收到房间事件，类型: ${event.event_type}, 房间: ${event.room_id}, 时间戳: ${event.ts}`);
+    try { studio?.receive(event); } catch (e) { console.warn('处理房间事件失败', e); }
     try {
-      const win = windowManager.getMainWindow();
-      console.log(`[DANMU-FORWARD] MainProcess - 转发事件到渲染进程`);
-      win?.webContents.send('room.event', { event_type: event.event_type, room_id: event.room_id, ts: event.ts, raw: event.raw });
+      const win = windowManager?.getMainWindow();
+      if(win && !win.isDestroyed() && !win.webContents.isDestroyed())win.webContents.send('room.event', {
+        event_type:event.event_type,room_id:event.room_id,ts:event.ts,raw:event.raw,live_id:event.live_id,
+        user_id:event.user_id,user_name:event.user_name,content:event.content,isHistory:event.isHistory
+      });
     } catch (error) {
       console.error(`[DANMU-FORWARD] MainProcess - 转发到渲染进程失败:`, error);
     }
     try {
       const dm = DataManager.getInstance();
-      const plugins = pluginManager.getInstalledPlugins().filter(p => p.enabled);
-      console.log(`[DANMU-FORWARD] MainProcess - 转发事件到 ${plugins.length} 个启用插件`);
-      for (const p of plugins) {
+      for (const p of pluginManager.enabledForEvent()) {
         const channel = `plugin:${p.id}:overlay`;
         dm.publish(channel, { event: 'normalized-event', payload: event }, { ttlMs: 2 * 60 * 1000, persist: true, meta: { kind: 'danmaku' } });
       }
@@ -337,13 +316,13 @@ async function main() {
 
   roomManager.on('roomStatusChange', (roomId: string, status: string) => {
     try {
-      const win = windowManager.getMainWindow();
+      const win = windowManager?.getMainWindow();
       const info = roomManager.getRoomInfo(String(roomId));
       const liveIdRaw = info?.liveId ?? info?.adapter?.getCurrentLiveId() ?? null;
       const liveId = liveIdRaw ? String(liveIdRaw) : '';
       const streamInfo = info?.streamInfo ?? info?.adapter?.getCurrentStreamInfo() ?? null;
       const payloadWin = { roomId, status, liveId, streamInfo, isManager: info?.isManager } as any;
-      win?.webContents.send('room.status', payloadWin);
+      if(win&&!win.isDestroyed()&&!win.webContents.isDestroyed())win.webContents.send('room.status',payloadWin);
     } catch { }
     try {
       const dm = DataManager.getInstance();
@@ -392,6 +371,7 @@ async function main() {
   // Ensure AcfunDanmuModule is initialized so IPC room.details can fetch data
   try {
     await acfunDanmuModule.initialize();
+    app.once('will-quit',()=>{void acfunDanmuModule.destroy()});
     console.log('[Main] AcfunDanmuModule initialized.');
   } catch (err) {
     console.error('[Main] Failed to initialize AcfunDanmuModule:', err);
@@ -421,7 +401,7 @@ async function main() {
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
-      windowManager.createWindow();
+      windowManager?.createWindow();
     }
   });
 
@@ -616,12 +596,17 @@ async function main() {
     } catch (err) {
       console.error('[Main] Failed to destroy plugin windows:', err);
     }
+    try {
+      peachGiftMonitor.stop();
+    } catch (err) {
+      console.error('[Main] Failed to stop PeachGiftMonitor:', err);
+    }
   });
 }
 
 app.on('window-all-closed', () => {
   // 如果启用了托盘功能且不是macOS，不退出应用以保持托盘运行
-  if (process.platform !== 'darwin' && !windowManager.isMinimizeToTrayEnabled()) {
+  if (process.platform !== 'darwin' && !windowManager?.isMinimizeToTrayEnabled()) {
     app.quit();
   }
 });

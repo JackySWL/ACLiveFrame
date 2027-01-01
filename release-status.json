@@ -1,0 +1,57 @@
+{
+  "version": "5.3.0",
+  "channel": "public-candidate",
+  "publicationAuthorized": true,
+  "checks": {
+    "v2-license": {
+      "status": "pending",
+      "note": "已收到维护者提供的二代授权回复，保留授权凭证并核对署名文件"
+    },
+    "dependency-notices": {
+      "status": "pending",
+      "note": "正文已补，仍有来源及许可差异见 noticeReviews"
+    },
+    "corresponding-source": {
+      "status": "pending",
+      "note": "核对 SDK 源码、编译材料和对应源码获取方式"
+    },
+    "platform": {
+      "status": "pending",
+      "note": "确认 AcFun 接口使用、名称与发布规范"
+    },
+    "media": {
+      "status": "deferred",
+      "note": "维护者确认角色素材可公开，其他素材未逐项审核"
+    },
+    "privacy-review": {
+      "status": "pending",
+      "note": "维护者复核新版的观众端投桃显示和反馈流程"
+    },
+    "plugin-review": {
+      "status": "pending",
+      "note": "补独立复审与目标第三方插件兼容验证"
+    },
+    "live-tests": {
+      "status": "pending",
+      "note": "维护者决定不追加实播，R5.3.0 修复后仅完成离线验证"
+    },
+    "hardware": {
+      "status": "pending",
+      "note": "干净 Windows 与低配电脑的兼容性验证"
+    },
+    "channel": {
+      "status": "pending",
+      "note": "https://github.com/JackySWL/ACLiveFrame/releases/tag/v5.3.0"
+    },
+    "signing-decision": {
+      "status": "pending",
+      "note": "维护者决定本次不签名，提供 SHA-256 和来源提示"
+    },
+    "rollback": {
+      "status": "pending",
+      "note": "实机回退演练"
+    }
+  },
+  "publicRelease": "https://github.com/JackySWL/ACLiveFrame/releases/tag/v5.3.0",
+  "releaseDecision": "Maintainer authorized GitHub release with disclosed remaining checks. No further live test requested."
+}

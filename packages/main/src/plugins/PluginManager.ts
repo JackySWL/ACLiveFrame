@@ -15,10 +15,11 @@ import { SseQueueService } from '../server/SseQueueService';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
-import { app } from 'electron';
+import { app, dialog } from 'electron';
+import { extractSafe, relativeMember } from '../security/archives';
 import { watch, FSWatcher } from 'chokidar';
-import AdmZip from 'adm-zip';
-import tar from 'tar';
+
+
 
 export interface PluginManifest {
   id: string;
@@ -485,6 +486,13 @@ export class PluginManager extends TypedEventEmitter<PluginManagerEvents> {
   /**
    * 获取所有已安装的插件信息
    */
+  private nextDirectoryCheck=0;
+  public *enabledForEvent(){
+    // Enable/disable changes take effect immediately. Check missing folders periodically.
+    if(Date.now()>=this.nextDirectoryCheck){this.getInstalledPlugins();this.nextDirectoryCheck=Date.now()+5000;}
+    for(const plugin of this.plugins.values())if(plugin.enabled)yield plugin;
+  }
+
   public getInstalledPlugins(): PluginInfo[] {
     // 轻量同步：若安装目录缺失，将插件标记为禁用并错误状态，避免 UI 显示“启用中”假象
     for (const plugin of this.plugins.values()) {
@@ -802,6 +810,15 @@ export class PluginManager extends TypedEventEmitter<PluginManagerEvents> {
       throw new Error(`插件 ${pluginId} 不存在`);
     }
 
+    if(!this.processManager.getProcessInfo(pluginId)&&app.isPackaged){
+      const choice=await dialog.showMessageBox({type:'warning',message:'仅启用可信的二代插件',detail:'插件 '+pluginId+' 可访问本机资源、网络和直播操作。带后台代码的插件可能以你的身份运行系统程序。请核对来源，取消将不启用。',buttons:['取消','本次信任并启用'],defaultId:0,cancelId:0})
+      if(choice.response!==1||this.plugins.get(pluginId)!==plugin){
+        plugin.enabled=false
+        plugin.status='disabled'
+        this.configManager.set('plugins.'+pluginId+'.enabled',false)
+        throw Error('插件未授权')
+      }
+    }
     // 不按"目标启用态"早退；仅以进程存在作为幂等条件
 
     // 幂等保护：如果进程已存在（启动中/运行中），直接视为启用完成
@@ -1034,22 +1051,7 @@ export class PluginManager extends TypedEventEmitter<PluginManagerEvents> {
     // 确保目标目录存在
     await fs.promises.mkdir(targetDir, { recursive: true });
 
-    // 检查文件类型
-    const ext = path.extname(filePath).toLowerCase();
-
-    if (ext === '.zip') {
-      // 使用 node.js 内置的 zlib 处理 zip 文件
-      const zip = new AdmZip(filePath);
-      zip.extractAllTo(targetDir, true);
-    } else if (ext === '.tar' || ext === '.gz') {
-      // 处理 tar 文件
-      await tar.extract({
-        file: filePath,
-        cwd: targetDir
-      });
-    } else {
-      throw new Error(`不支持的插件文件格式: ${ext}`);
-    }
+    await extractSafe(filePath,targetDir)
   }
 
   /**
@@ -1144,6 +1146,15 @@ export class PluginManager extends TypedEventEmitter<PluginManagerEvents> {
         }
       }
 
+      if(manifest.main){
+        relativeMember(manifest.main.dir,true)
+        relativeMember(manifest.main.file)
+        for(const lib of manifest.main.libs||[])relativeMember(lib)
+      }
+      for(const part of [manifest.ui,manifest.overlay,(manifest as any).window] as any[]){
+        if(part?.dir)relativeMember(part.dir,true)
+        if(part?.file)relativeMember(part.file)
+      }
       // 验证版本格式
       const versionRegex = /^\d+\.\d+\.\d+$/;
       if (!versionRegex.test(manifest.version)) {
@@ -1152,7 +1163,7 @@ export class PluginManager extends TypedEventEmitter<PluginManagerEvents> {
 
       // 验证插件 ID 格式
       const idRegex = /^[a-z0-9-_]+$/;
-      if (!idRegex.test(manifest.id)) {
+      if (typeof manifest.id!=='string'||!idRegex.test(manifest.id)||['constructor','__proto__','prototype'].includes(manifest.id)) {
         throw new Error('插件 ID 格式错误，只能包含小写字母、数字、连字符和下划线');
       }
 

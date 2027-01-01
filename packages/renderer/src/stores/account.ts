@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, onScopeDispose } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
 import { reportReadonlyUpdate, reportReadonlyInit, isReadonlyMain } from '../utils/readonlyReporter';
 import type { UserInfo } from 'acfunlive-http-api';
@@ -64,6 +64,7 @@ export const useAccountStore = defineStore('account', () => {
 
   // 动作
   async function loadUserInfo() {
+    const attempt=loginState.value;
     try {
       // 从本地存储或API加载用户信息
       const savedUserInfo = localStorage.getItem('userInfo');
@@ -89,6 +90,7 @@ export const useAccountStore = defineStore('account', () => {
           return
         }
         const result = await window.electronApi?.account.getUserInfo();
+      if(attempt!==loginState.value)return;
         if ('success' in result && result.success && result.data) {
           // 统一完整用户信息（将 userName 映射为 UserInfo.username）
           const full: ExtendedUserInfo = {
@@ -108,11 +110,11 @@ export const useAccountStore = defineStore('account', () => {
           fullUserInfo.value = full;
           loginState.value.isLoggedIn = true;
           localStorage.setItem('userInfo', JSON.stringify(updated));
-          console.log('Startup auth verified via main, user info:', updated);
-          console.log('Startup full user info (normalized):', fullUserInfo.value);
+          console.log('Startup auth verified');
+
         } else {
           const errMsg = 'error' in result ? result.error : 'unknown_error';
-          console.warn('Startup auth check failed:', errMsg);
+          if (errMsg !== 'No token') console.warn('Startup auth check failed:', errMsg);
           // 主进程未保存token或token过期：回退到未登录并清理本地
           userInfo.value = null;
           fullUserInfo.value = null;
@@ -126,6 +128,7 @@ export const useAccountStore = defineStore('account', () => {
         const base = (await import('../utils/hosting')).getApiBase()
         const r = await fetch(new URL('/api/acfun/auth/status', base).toString(), { method: 'GET' })
         const s = await r.json()
+        if(attempt!==loginState.value)return
         const authed = !!(s && s.success && s.data && s.data.authenticated);
         if (!authed) {
           userInfo.value = null;
@@ -168,6 +171,8 @@ export const useAccountStore = defineStore('account', () => {
   // 轮询逻辑由页面层控制（HomePage.vue），此处不再定义未使用的轮询函数
 
   async function logout() {
+    loginState.value={...loginState.value};
+    const attempt=loginState.value;
     try {
       // 使用真实的preload API
       await window.electronApi?.login.logout();
@@ -177,6 +182,7 @@ export const useAccountStore = defineStore('account', () => {
     } catch (error) {
       console.error('Failed to logout:', error);
     } finally {
+      if(attempt!==loginState.value)return;
       // 清除本地状态
       userInfo.value = null;
       fullUserInfo.value = null;
@@ -193,8 +199,10 @@ export const useAccountStore = defineStore('account', () => {
   }
 
   async function handleLoginSuccess(tokenInfo: any) {
+    loginState.value={...loginState.value};
+    const attempt=loginState.value;
     try {
-      console.log('处理登录成功，tokenInfo:', tokenInfo);
+
       // 先立即关闭登录对话框，缩短响应时间
       loginState.value.isLogging = false;
       loginState.value.qrCode = undefined;
@@ -202,11 +210,14 @@ export const useAccountStore = defineStore('account', () => {
 
       // 每次登录向主进程请求用户信息；若主进程未保存token或已过期则报错并回退未登录
       const result = await window.electronApi?.account.getUserInfo();
+      if(attempt!==loginState.value)return;
+      if(result?.success&&result.data&&tokenInfo?.userID&&String(result.data.userId)!==String(tokenInfo.userID))return;
       if (!('success' in result) || result.success !== true || !result.data) {
         const errMsg = 'error' in result ? result.error : 'unknown_error';
         console.error('Failed to get user info from main:', errMsg);
         // 回退到未登录状态
         userInfo.value = null;
+        fullUserInfo.value = null;
         loginState.value.isLoggedIn = false;
         loginState.value.loginError = `登录处理失败: ${errMsg}`;
         localStorage.removeItem('userInfo');
@@ -237,22 +248,24 @@ export const useAccountStore = defineStore('account', () => {
       // 保存到本地存储
       localStorage.setItem('userInfo', JSON.stringify(userInfo.value));
 
-      console.log('Login completed with user info:', userInfo.value);
-      console.log('Login completed with full user info:', fullUserInfo.value);
+
     } catch (error) {
+      if(attempt!==loginState.value)return;
       console.error('Failed to handle login success:', error);
       loginState.value.loginError = `登录处理失败: ${error instanceof Error ? error.message : String(error)}`;
     }
   }
 
   async function refreshUserInfo() {
+    const attempt=loginState.value;
     try {
       // 如果用户已经登录，刷新用户信息
       if (loginState.value.isLoggedIn && userInfo.value?.userID) {
-        console.log('Refreshing user info for logged in user:', userInfo.value.userID);
+
         
         try {
           const result = await window.electronApi?.account.getUserInfo();
+          if(attempt!==loginState.value)return;
           if ('success' in result && result.success && result.data) {
             const full: ExtendedUserInfo = {
               ...(result.data as any),
@@ -270,14 +283,15 @@ export const useAccountStore = defineStore('account', () => {
             userInfo.value = updated;
             fullUserInfo.value = full;
             localStorage.setItem('userInfo', JSON.stringify(updated));
-            console.log('User info refreshed successfully:', updated);
-            console.log('Full user info refreshed successfully:', fullUserInfo.value);
+            console.log('User info refreshed successfully');
+
           } else {
             const errMsg = 'error' in result ? result.error : 'unknown_error';
             console.warn('Failed to refresh user info:', errMsg);
             if (errMsg === 'not_authenticated' || errMsg === 'Token expired') {
               // 主进程未认证或过期，回退到未登录
               userInfo.value = null;
+              fullUserInfo.value = null;
               loginState.value.isLoggedIn = false;
               localStorage.removeItem('userInfo');
             }
@@ -298,11 +312,13 @@ export const useAccountStore = defineStore('account', () => {
   }
 
   async function checkTokenAvailability() {
-    if(!await window.electronApi?.account){
+    const attempt=loginState.value;
+    if(!window.electronApi?.account){
       return
     }
     try {
       const result = await window.electronApi?.account.tokenAvailable();
+      if(attempt!==loginState.value)return;
       if (!result.success || !result.data) {
         return;
       }
@@ -354,7 +370,14 @@ export const useAccountStore = defineStore('account', () => {
 
   // 初始化时加载用户信息（内部已包含一次 /api/acfun/auth/status 校验）
   // 避免重复调用相同接口，这里不再额外调用 syncAuthStatus
+  let disposed=false;
+  onScopeDispose(()=>{
+    disposed=true;
+    cleanupTokenCheck();
+    loginState.value={...loginState.value};
+  });
   loadUserInfo().then(() => {
+    if(disposed)return;
     // 只有在主窗口时才执行 token 检查
     if (isReadonlyMain()) {
       // 初始化时调用一次 token 检查

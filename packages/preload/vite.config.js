@@ -8,7 +8,7 @@ export default /**
 ({
   build: {
     ssr: true,
-    sourcemap: 'inline',
+    sourcemap: false,
     outDir: 'dist',
     target: `chrome${getChromeMajorVersion()}`,
     assetsDir: '.',
@@ -18,9 +18,8 @@ export default /**
     rollupOptions: {
       output: [
         {
-          // ESM preload scripts must have the .mjs extension
-          // https://www.electronjs.org/docs/latest/tutorial/esm#esm-preload-scripts-must-have-the-mjs-extension
-          entryFileNames: '[name].mjs',
+          format: 'cjs',
+          entryFileNames: '[name].cjs',
         },
       ],
     },

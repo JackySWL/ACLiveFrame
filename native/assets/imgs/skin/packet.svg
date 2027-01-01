@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="148" viewBox="0 0 160 148">
+ <defs>
+  <linearGradient id="red" x2=".8" y2="1"><stop stop-color="#ff634c"/><stop offset="1" stop-color="#df1638"/></linearGradient>
+  <linearGradient id="cuff" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#ffd2ad"/></linearGradient>
+ </defs>
+ <g stroke="#79352f" stroke-linejoin="round" stroke-width="3.8">
+  <path fill="#ff5744" d="M56 116C42 105 30 116 35 129C39 140 53 144 65 136M104 116C118 105 130 116 125 129C121 140 107 144 95 136"/>
+  <rect x="57" y="106" width="46" height="38" rx="6" fill="url(#red)"/>
+  <path d="M60 112Q80 134 100 112" fill="none" stroke="#ffc653" stroke-width="3"/>
+  <circle cx="80" cy="124" r="9.5" fill="#ffe385" stroke="#ffad31" stroke-width="2"/>
+  <path fill="#ed3d45" stroke="none" d="M80 121C75 116 69 124 80 130C91 124 85 116 80 121Z"/>
+  <path fill="url(#cuff)" d="M44 116C51 108 65 112 65 124C66 134 55 139 47 134Q37 130 44 116ZM116 116C109 108 95 112 95 124C94 134 105 139 113 134Q123 130 116 116Z"/>
+  <path fill="#9d5940" stroke-width="3" d="M55 116C72 112 71 134 55 131Q49 123 55 116ZM105 116C88 112 89 134 105 131Q111 123 105 116Z"/>
+ </g>
+</svg>

@@ -15,109 +15,62 @@ type Reporter = {
   getIsMain: () => boolean;
 };
 
-const sanitize = (obj: any): any => {
-  if (!obj || typeof obj !== 'object') return obj;
-  try {
-    const cloned = JSON.parse(JSON.stringify(obj));
-    try { if (cloned && typeof cloned === 'object' && 'plugin' in cloned) delete (cloned as any).plugin; } catch {}
-    const walk = (o: any) => {
-      if (!o || typeof o !== 'object') return;
-      for (const k of Object.keys(o)) {
-        const lower = k.toLowerCase();
-        if (lower === 'token' || lower === 'accesstoken' || lower === 'refreshtoken') {
-          try { delete o[k]; } catch {}
-          continue;
-        }
-        const v = o[k];
-        if (v && typeof v === 'object') walk(v);
-      }
-    };
-    walk(cloned);
-    return cloned;
-  } catch {
-    return obj;
-  }
-};
-
-const isElectronRenderer = (): boolean => {
-  try {
-    const hasPreloadApi = typeof (window as any).electronApi !== 'undefined';
-    return !!hasPreloadApi;
-  } catch {
-    return false;
-  }
-};
-
+// Keep credentials out of both the IPC-adjacent HTTP endpoint and plugin subscriptions.
+const sensitive=/^(?:token|accessToken|refreshToken|serviceToken|securityKey|cookies?|password|apiSecret|streamKey|rtmpUrl|streamPushAddress|streamName|authorization)$/i;
 const createReporter = (): Reporter => {
-  let pending: ReadonlySlice = {};
-  let timer: number | null = null;
-  let isMain = true;
-
-  const parsePluginId = (): string | null => {
-    try {
-      const hash = String(window.location.hash || '');
-      const m = hash.match(/^#\/plugins\/([^\/]+)\/window/);
-      if (m && m[1]) return decodeURIComponent(m[1]);
-      return null;
-    } catch {
-      return null;
+  let isMain=true, timer:number|undefined;
+  let next:ReadonlySlice=Object.create(null);
+  let active:AbortController|undefined;
+  let initPending=false;
+  const enabled=()=>isMain&&!!(window as any).electronApi&&!/^#\/plugins\/[^/]+\/(?:window|overlay)(?:[/?#]|$)/.test(window.location.hash);
+  function schedule(){
+    if(active||timer!==undefined||!enabled()||!Object.keys(next).length)return;
+    timer=window.setTimeout(flush,initPending?0:500);
+  }
+  async function flush(){
+    timer=undefined;
+    const payload=next,type=initPending?'readonly-store-init':'readonly-store-update';
+    next=Object.create(null);initPending=false;
+    if(!enabled())return;
+    const current=new AbortController();
+    active=current;
+    const timeout=window.setTimeout(()=>current.abort(),8000);
+    try{
+      const body=JSON.stringify({type,payload},(k,v)=>sensitive.test(k)?undefined:v);
+      const url=new URL('/api/renderer/readonly-store',getApiBase());
+      await fetch(url.toString(),{method:'POST',headers:{'Content-Type':'application/json'},body,signal:current.signal});
+    }catch{
+      // Transient diagnostics should not cause a rejected promise or a retry loop.
+    }finally{
+      window.clearTimeout(timeout);
+      if(active===current)active=undefined;
+      schedule();
     }
-  };
-
-  const mergeSlice = (base: any, patch: any) => {
-    for (const k of Object.keys(patch)) {
-      base[k] = { ...(base[k] || {}), ...(patch[k] || {}) };
+  }
+  function enqueue(slice:ReadonlySlice,init:boolean){
+    if(!enabled())return;
+    for(const k of Object.keys(slice)){
+      if(k==='plugin'||sensitive.test(k))continue;
+      next[k]={...next[k],...slice[k]};
     }
-  };
-
-  const flush = () => {
-    const payload = sanitize(pending);
-    pending = {};
-    timer = null;
-    if (!isMain) return;
-    try {
-      const base = getApiBase();
-      const url = new URL('/api/renderer/readonly-store', base).toString();
-      void fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'readonly-store-update', payload })
-      });
-    } catch {}
-  };
-
+    if(init&&!initPending){
+      initPending=true;
+      if(timer!==undefined){window.clearTimeout(timer);timer=undefined}
+    }
+    schedule();
+  }
   return {
-    update(slice: ReadonlySlice) {
-      if (!isElectronRenderer()) return;
-      mergeSlice(pending, slice);
-      if (timer == null) {
-        timer = window.setTimeout(flush, 500);
+    update:slice=>enqueue(slice,false),
+    init:snapshot=>enqueue(snapshot,true),
+    setIsMain(flag:boolean){
+      isMain=flag;
+      if(!flag){
+        if(timer!==undefined)window.clearTimeout(timer);
+        timer=undefined;next=Object.create(null);initPending=false;
+        active?.abort();
       }
     },
-    init(snapshot: ReadonlySlice) {
-      if (!isElectronRenderer()) return;
-      if (!isMain) return;
-      const payload = sanitize(snapshot);
-      try {
-        const base = getApiBase();
-        const url = new URL('/api/renderer/readonly-store', base).toString();
-        const hash = String(window.location.hash || '');
-        const pid = parsePluginId();
-        const isPluginLike = !!(pid || /^#\/plugins\/[^/]+\/window/.test(hash));
-        if (isPluginLike) return;
-        void fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ type: 'readonly-store-init', payload })
-        });
-      } catch {}
-    },
-    setIsMain(flag: boolean) {
-      isMain = flag;
-    },
-    getIsMain() {
-      return isMain;
-    }
+    getIsMain:()=>isMain
   };
 };
 

@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 390" width="800" height="390" preserveAspectRatio="xMaxYMid slice">
+<title>花开满月 · 桃友会</title>
+<defs>
+ <linearGradient id="sky" x2=".32" y2="1"><stop stop-color="#121d44"/><stop offset=".58" stop-color="#343568"/><stop offset="1" stop-color="#9f638b"/></linearGradient>
+ <linearGradient id="hill" x2=".12" y2="1"><stop stop-color="#504578"/><stop offset="1" stop-color="#171f46"/></linearGradient>
+ <radialGradient id="halo"><stop stop-color="#fff4c9" stop-opacity=".67"/><stop offset=".6" stop-color="#ffdbb7" stop-opacity=".18"/><stop offset="1" stop-color="#ffc5cd" stop-opacity="0"/></radialGradient>
+ <linearGradient id="fade"><stop stop-color="#0c1838" stop-opacity=".74"/><stop offset=".76" stop-color="#12162f" stop-opacity="0"/></linearGradient>
+ <linearGradient id="petal" x2=".1" y2="1"><stop stop-color="#ffe3da"/><stop offset=".66" stop-color="#ff9fba"/><stop offset="1" stop-color="#f7407b"/></linearGradient>
+ <path id="lobe" d="M0 0C-16-10-9-21-2-17L0-14L3-17C14-18 12-6 0 0" fill="url(#petal)"/>
+ <g id="b"><use href="#lobe"/><use href="#lobe" transform="rotate(72)"/><use href="#lobe" transform="rotate(144)"/><use href="#lobe" transform="rotate(216)"/><use href="#lobe" transform="rotate(288)"/><circle r="4" fill="#ffebbd"/><g fill="#fff3b3"><circle cy="-6" r="1.4"/><circle cx="6" cy="-1" r="1.4"/><circle cx="-6" cy="-1" r="1.4"/><circle cx="4" cy="5" r="1.4"/><circle cx="-4" cy="5" r="1.4"/></g></g>
+ <path id="s" d="M0-7Q1-1 6 0Q1 1 0 7Q-1 1-6 0Q-1-1 0-7" fill="#ffefc1"/>
+</defs>
+<path fill="url(#sky)" d="M0 0H800V390H0Z"/>
+<circle cx="635" cy="139" r="186" fill="url(#halo)"/>
+<circle cx="635" cy="139" r="88" fill="none" stroke="#ffe9c2" stroke-opacity=".48"/>
+<circle cx="635" cy="139" r="74" fill="#ffe8c3"/>
+<circle cx="635" cy="139" r="69" fill="#fff0cf"/>
+<g fill="none" stroke="#ffccc8" stroke-opacity=".4" stroke-linecap="round">
+ <path d="M437 185H580Q605 185 596 177Q591 173 579 180H548C532 180 556 166 567 172H588" stroke-width="2"/>
+ <path d="M698 108H758Q777 108 761 101H728C688 101 701 94 718 94" stroke-width="2"/>
+</g>
+<path d="M0 266L39 245L151 280L205 263L302 302L371 282L450 291L531 252L568 264L643 232L680 239L748 221L800 233V390H0Z" fill="#c897b7" opacity=".42"/>
+<path d="M0 238L134 284L209 279L278 315L360 298L462 320L510 299L542 302L629 253L665 267L732 229L785 209L800 215V390H0Z" fill="url(#hill)"/>
+<path d="M0 268Q97 291 161 323Q204 291 285 329Q353 341 429 318Q500 326 532 343Q611 310 672 307Q713 277 742 286L800 248V390H0Z" fill="#202951"/>
+<path d="M0 344Q192 297 301 361Q385 343 418 358Q523 336 569 358Q630 335 688 341Q756 304 800 325V390H0Z" fill="#171c3c"/>
+<path d="M0 0H800V390H0Z" fill="url(#fade)"/>
+<path d="M839 423Q806 352 763 298Q734 266 691 238Q662 204 653 178Q649 215 674 242Q643 232 619 214Q665 258 708 274Q749 311 768 354L782 407Z" fill="#171932"/>
+<g stroke="#171932" stroke-linecap="round" fill="none">
+ <path d="M777 346Q747 268 767 213T760 126Q744 106 755 71M764 181Q731 143 676 143Q635 135 609 95M717 280Q675 257 629 265Q584 263 547 239Q521 217 494 223" stroke-width="9"/>
+ <path d="M632 124Q593 115 570 83L544 67M606 93L594 59L561 28M751 106Q705 78 675 92L645 86M696 142Q656 104 657 64M745 266Q712 213 722 189L709 164M631 266Q579 226 545 188M774 228Q807 182 790 157M720 295Q680 282 650 304L609 305" stroke-width="4"/>
+ <path d="M585 101L551 97L529 80M604 79L606 53L583 38M593 231L601 209L602 197M574 217L547 215M739 97L720 56L677 27M757 139L778 102L782 79M656 123L673 99L690 100M753 281L794 249L812 249M685 147L655 155L631 152M713 163L695 182" stroke-width="2.4"/>
+</g>
+<g fill="#44c6aa"><path d="M571 90Q546 87 540 66Q561 76 571 90M599 71Q577 62 577 39Q597 47 599 71M719 68Q686 67 680 45Q710 51 719 68M637 262Q597 271 581 244Q620 249 637 262M740 159Q726 173 707 145Q729 140 740 159M569 214Q554 199 528 209Q557 223 569 214"/></g>
+<use href="#b" transform="translate(577 90) rotate(18) scale(.97)"/>
+<use href="#b" transform="translate(547 97) rotate(-25) scale(.53)"/>
+<use href="#b" transform="translate(601 65) scale(.73)"/>
+<use href="#b" transform="translate(567 39) scale(.48)"/>
+<use href="#b" transform="translate(629 115) rotate(21) scale(1.06)"/>
+<use href="#b" transform="translate(657 70) scale(.69)"/>
+<use href="#b" transform="translate(680 94) rotate(15) scale(1.06)"/>
+<use href="#b" transform="translate(723 68) scale(1.2)"/>
+<use href="#b" transform="translate(743 48) scale(.68)"/>
+<use href="#b" transform="translate(772 119) scale(1.27)"/>
+<use href="#b" transform="translate(737 150) rotate(20) scale(1.05)"/>
+<use href="#b" transform="translate(692 145) scale(.64)"/>
+<use href="#b" transform="translate(709 182) scale(.74)"/>
+<use href="#b" transform="translate(762 222) scale(1.14)"/>
+<use href="#b" transform="translate(786 190) scale(.78)"/>
+<use href="#b" transform="translate(644 269) scale(.83)"/>
+<use href="#b" transform="translate(621 258) scale(.62)"/>
+<use href="#b" transform="translate(579 228) rotate(-26) scale(1.21)"/>
+<use href="#b" transform="translate(598 202) scale(.7)"/>
+<use href="#b" transform="translate(539 244) scale(.73)"/>
+<use href="#b" transform="translate(508 221) scale(.53)"/>
+<use href="#b" transform="translate(692 293) scale(.67)"/>
+<g fill="#ffafcb"><path d="M411 137Q419 122 429 126Q427 136 411 137M530 133Q526 116 518 119Q514 125 530 133M516 170Q505 173 500 188Q513 185 516 170M621 187Q633 185 638 197Q624 195 621 187M646 312Q626 313 620 325Q634 326 646 312M431 287Q421 288 417 297Q429 296 431 287M559 302Q576 294 578 296Q573 308 559 302M743 251Q726 237 725 241Q727 251 743 251"/></g>
+<use href="#s" x="475" y="61"/><use href="#s" x="151" y="28"/><use href="#s" x="336" y="51"/><use href="#s" x="561" y="160"/><use href="#s" x="732" y="227"/><use href="#s" x="361" y="310"/><use href="#s" x="41" y="302"/>
+<g fill="#fddaa1"><circle cx="271" cy="32" r="1.5"/><circle cx="77" cy="41" r="1.6"/><circle cx="411" cy="78" r="2"/><circle cx="516" cy="42" r="1.7"/><circle cx="499" cy="302" r="2.1"/><circle cx="423" cy="265" r="2"/><circle cx="339" cy="361" r="1.8"/><circle cx="525" cy="279" r="1.4"/></g>
+</svg>

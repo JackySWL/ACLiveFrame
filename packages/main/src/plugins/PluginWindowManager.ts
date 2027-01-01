@@ -1,6 +1,7 @@
+import { guardWindow } from '../security/policy';
 import { BrowserWindow, session, Session } from 'electron';
 import path from 'path';
-import { getLogManager } from '../logging/LogManager';
+import { consoleLevel, getLogManager } from '../logging/LogManager';
 import { ConfigManager } from '../config/ConfigManager';
 import type { PluginManager } from './PluginManager';
 
@@ -24,24 +25,7 @@ export class PluginWindowManager {
     // Create a shared session partition for all plugin windows to reduce memory usage
     // This allows multiple windows to share the same renderer process when possible
     this.sharedSession = session.fromPartition('persist:plugin-windows-shared', { cache: true });
-    // Register CSP header remover once on the shared session to avoid registering
-    // the same handler for each window (which could accumulate and cause overhead).
-    try {
-      this.sharedSession.webRequest.onHeadersReceived((details, callback) => {
-        try {
-          const headers = { ...details.responseHeaders } as Record<string, string | string[]>;
-          for (const key of Object.keys(headers)) {
-            const lower = key.toLowerCase();
-            if (lower === 'content-security-policy' || lower === 'x-content-security-policy' || lower === 'x-webkit-csp') {
-              delete headers[key];
-            }
-          }
-          callback({ responseHeaders: headers });
-        } catch {
-          try { callback({ responseHeaders: details.responseHeaders }); } catch {}
-        }
-      });
-    } catch {}
+
   }
 
   public setPluginManager(pluginManager: PluginManager): void {
@@ -102,8 +86,8 @@ export class PluginWindowManager {
         webPreferences: {
           nodeIntegration: false,
           contextIsolation: true,
-          sandbox: false,
-          preload: path.join(__dirname, '../../preload/dist/exposed.mjs'),
+          sandbox: true,
+          preload: path.join(__dirname, '../../preload/dist/exposed.cjs'),
           // Memory optimization options
           partition: 'persist:plugin-windows-shared', // Share session across plugin windows
           backgroundThrottling: true, // Throttle background tabs/windows
@@ -116,7 +100,7 @@ export class PluginWindowManager {
         }
       });
 
-      // CSP header handling moved to shared session registration in constructor.
+      guardWindow(win.webContents);
 
       // Track window activity
       const updateActivity = () => {
@@ -170,7 +154,7 @@ export class PluginWindowManager {
 
       try {
         const lm = getLogManager();
-        win.webContents.on('console-message', (_event, level, message, line, sourceId) => {
+        win.webContents.on('console-message', ({ level, message, lineNumber: line, sourceId }) => {
           try {
             const msg = String(message);
             const src = String(sourceId);
@@ -180,8 +164,8 @@ export class PluginWindowManager {
               return false;
             })();
             if (suppress) return;
-            const lvl = level === 2 ? 'error' : level === 1 ? 'warn' : 'info';
-            lm.addLog('renderer', `[${src}:${line}] ${msg}`, lvl as any);
+            const lvl = consoleLevel(level);
+            lm.addLog('renderer-plugin', `[${src}:${line}] ${msg}`, lvl);
           } catch {}
         });
       } catch {}

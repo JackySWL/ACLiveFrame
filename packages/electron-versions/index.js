@@ -1,9 +1,9 @@
-import {execSync} from 'node:child_process';
+import {execFileSync} from 'node:child_process';
+import electron from 'electron';
 
 function getElectronEnv() {
-  return JSON.parse(execSync(
-    `npx electron -p "JSON.stringify(process.versions)"`,
-    {
+  return JSON.parse(execFileSync(electron, ['-p', 'JSON.stringify(process.versions)'], {
+      windowsHide:true,
       encoding: 'utf-8',
       env: {
         ...process.env,

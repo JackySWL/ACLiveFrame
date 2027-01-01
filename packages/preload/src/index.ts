@@ -12,6 +12,12 @@ const _listenerMap = new WeakMap<(...args: any[]) => void, (event: Electron.IpcR
  * This will be populated with the actual API as we rebuild the features.
  */
   const api = {
+  studio: (action: string, data?: any) => ipcRenderer.invoke("aclive.studio", action, data),
+  onStudio: (cb: (type:string, data:any) => void) => {
+    const listener = (_:unknown, type:string, data:any) => cb(type, data)
+    ipcRenderer.on("aclive.studio.change", listener)
+    return () => ipcRenderer.removeListener("aclive.studio.change", listener)
+  },
   dialog: {
     showOpenDialog: (options: any) => ipcRenderer.invoke('dialog.showOpenDialog', options),
     showSaveDialog: (options: any) => ipcRenderer.invoke('dialog.showSaveDialog', options)
@@ -44,6 +50,7 @@ const _listenerMap = new WeakMap<(...args: any[]) => void, (event: Electron.IpcR
     restartServer: (opts?: { port?: number }) => ipcRenderer.invoke('system.restartServer', opts),
     getSystemLog: (count?: number) => ipcRenderer.invoke('system.getSystemLog', count),
     genDiagnosticZip: () => ipcRenderer.invoke('system.genDiagnosticZip'),
+    exportSupportLog: (context: unknown) => ipcRenderer.invoke('system.exportSupportLog', context),
     showItemInFolder: (targetPath: string) => ipcRenderer.invoke('system.showItemInFolder', targetPath),
     openExternal: (url: string) => ipcRenderer.invoke('system.openExternal', url),
     getUserDataDir: () => ipcRenderer.invoke('system.getUserDataDir'),

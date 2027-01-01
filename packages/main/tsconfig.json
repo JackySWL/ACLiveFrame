@@ -13,7 +13,7 @@
     "resolveJsonModule": true, // 开启 JSON 模块解析
     "isolatedModules": true,
     "types": ["node", "electron"],
-    "ignoreDeprecations": "5.0",
+    "ignoreDeprecations": "6.0",
     "baseUrl": ".",
     "paths": {
       "@app/preload": ["../preload"],

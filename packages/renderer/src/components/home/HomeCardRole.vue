@@ -1,47 +1,5 @@
-<template>
-  <div class="grid-cell">
-    <t-card hover-shadow :title="roleTitle">
-      <div v-if="home.loading.C">
-        <t-skeleton :row-col="[[{ width: '100%' }],[{ width: '100%' }]]" />
-      </div>
-      <div v-else-if="home.error.C">
-        <t-alert theme="error" :message="home.error.C" closeBtn @close="home.retryCard('C')"></t-alert>
-        <div class="empty-state">
-          暂无内容
-          <t-button size="small" variant="outline" @click="home.retryCard('C')">重试</t-button>
-        </div>
-      </div>
-      <div v-else class="role-body">
-        <div class="placeholder-container">
-          <div class="placeholder-text">敬请期待</div>
-        </div>
-      </div>
-    </t-card>
-  </div>
-</template>
-
+<template><div class="grid-cell"><t-card hover-shadow title="今日投桃"><template #actions><t-button variant="text" theme="primary" @click="$router.push('/live/danmu?tab=peach&section=goal')">设置目标</t-button></template><div v-if="goal"><strong style="font-size:27px">{{goal.todayTotal}}</strong> / {{goal.target}} 桃<t-progress :percentage="Math.min(100,Math.round(goal.todayTotal*100/goal.target))" style="margin:14px 0 22px" /></div><t-space break-line><t-button size="small" variant="outline" v-for="item in links" :key="item[1]" @click="$router.push(item[1])">{{item[0]}}</t-button></t-space></t-card></div></template>
 <script setup lang="ts">
-import { computed } from 'vue';
-import { useHomeStore } from '../../stores/home';
-
-const home = useHomeStore();
-
-const roleTitle = computed(() => '直播日历');
-</script>
-
-<style scoped>
-.role-body { padding: 8px 0 12px 0; }
-.placeholder-container {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  min-height: 120px;
-}
-.placeholder-text {
-  color: var(--td-text-color-secondary);
-  font-size: 16px;
-  font-weight: 500;
-}
-</style>
-// 移除依赖未定义类型的字段引用，避免编译错误
+import {goal} from "../../stores/studio"
+const links=[["投桃榜","/live/danmu?tab=peach&section=ranks"],["投桃记录","/live/danmu?tab=peach&section=history"],["弹幕流","/live/danmu?tab=feed"],["直播挂件","/live/room?tab=obs"],["点歌台","/plugins/management?tab=songs"]]
+</script><style scoped>.grid-cell,.grid-cell :deep(.t-card){height:100%}</style>

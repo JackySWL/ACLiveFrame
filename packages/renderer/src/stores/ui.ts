@@ -105,6 +105,8 @@ export const useUiStore = defineStore('ui', () => {
   watch(theme, (newTheme) => {
     if (typeof document !== 'undefined') {
       document.documentElement.setAttribute('data-theme', newTheme)
+      // TDesign reads theme-mode on <html>, including dialogs teleported to body.
+      document.documentElement.setAttribute('theme-mode', newTheme==='dark'?'dark':'light')
     }
   }, { immediate: true })
 

@@ -1,5 +1,6 @@
+import { readBadgeRank } from './readBadgeRank';
 import { EventEmitter } from 'events';
-import { app } from 'electron';
+import { app, safeStorage } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import { AcFunLiveApi, createApi, ApiConfig, TokenInfo } from 'acfunlive-http-api';
@@ -91,7 +92,11 @@ export class TokenManager extends EventEmitter {
   private initialized: boolean = false;
 
   /** 当前二维码登录会话状态 */
-  private qrSession: { active: boolean; cancelled: boolean; expireAt?: number; sessionId?: string } = {
+  private readonly qrConfig:ApiConfig;
+  private tokenWarningTimer?:NodeJS.Timeout;
+  private qrRevision=0;
+  private qrCheckTask?:{session:object,pending:Promise<{success:boolean;tokenInfo?:ExtendedTokenInfo;error?:string}>};
+  private qrSession: { active: boolean; cancelled: boolean; auth?:AcFunLiveApi['auth']; expireAt?: number; sessionId?: string } = {
     active: false,
     cancelled: false,
     expireAt: undefined,
@@ -118,6 +123,7 @@ export class TokenManager extends EventEmitter {
     };
     
     this.api = createApi(config);
+    this.qrConfig=config;
     this.logManager = getLogManager();
     this.configManager = new ConfigManager();
 
@@ -125,11 +131,7 @@ export class TokenManager extends EventEmitter {
     if (customSecretsPath) {
       this.secretsPath = customSecretsPath;
     } else {
-      try {
-        this.secretsPath = path.join(app.getPath('userData'), 'secrets.json');
-      } catch (error) {
-        this.secretsPath = path.join(require('os').tmpdir(), 'secrets.json');
-      }
+      this.secretsPath = path.join(app.getPath('userData'), 'secrets.json');
     }
   }
 
@@ -159,8 +161,7 @@ export class TokenManager extends EventEmitter {
       // 加载保存的令牌信息
       await this.loadTokenInfo();
       
-      // 启动令牌刷新检查定时器
-      this.startTokenRefreshTimer();
+      // loadTokenInfo installs the timers when a stored token is available.
       
       this.initialized = true;
       this.logManager.addLog('TokenManager', 'Initialized successfully', 'info');
@@ -181,6 +182,10 @@ export class TokenManager extends EventEmitter {
    */
   public getApiInstance(): AcFunLiveApi {
     return this.api;
+  }
+
+  public getBadgeRank(uid: number) {
+    return readBadgeRank(this.api, uid);
   }
 
   /**
@@ -216,8 +221,13 @@ export class TokenManager extends EventEmitter {
    * @returns 登录结果
    */
   public async loginWithQRCode(): Promise<{ success: boolean; qrCode?: QrLoginResult; error?: string }> {
+    const rev=++this.qrRevision;
     try {
-      const qrResult = await this.api.auth.qrLogin();
+      this.qrSession.cancelled=true;this.qrSession.active=false;
+      // SDK 在 auth 对象上保存当前二维码的签名，旧请求不能与新二维码共享对象。
+      const auth=createApi(this.qrConfig).auth;
+      const qrResult = await auth.qrLogin();
+      if(rev!==this.qrRevision)return {success:false,error:'cancelled'};
 
       if (!qrResult?.success || !qrResult?.data) {
         const error = qrResult?.error || 'Failed to initiate QR login';
@@ -231,7 +241,7 @@ export class TokenManager extends EventEmitter {
       const sessionId = data?.sessionId;
 
       let qrCodeDataUrl: string;
-      if (typeof qrRaw === 'string') {
+      if (typeof qrRaw === 'string' && qrRaw.trim()) {
         // 如果已是 data URL，直接使用；否则按 base64 PNG 组装
         if (/^data:image\/(png|jpeg);base64,/i.test(qrRaw)) {
           qrCodeDataUrl = qrRaw;
@@ -249,14 +259,18 @@ export class TokenManager extends EventEmitter {
         return { success: false, error };
       }
       // expiresIn 有些接口可能返回毫秒，做稳健归一化到“秒”
-      const normalizedExpiresIn = typeof expiresIn === 'number' && expiresIn > 0
-        ? (expiresIn > 10000 ? Math.floor(expiresIn / 1000) : expiresIn)
-        : 300; // 兜底5分钟
+      const rawDuration=Number(expiresIn);
+      const now=Date.now();
+      const seconds=rawDuration>=1e12?(rawDuration-now)/1000:
+        rawDuration>=1e9?rawDuration-now/1000:
+        rawDuration>10000?rawDuration/1000:rawDuration;
+      if(Number.isFinite(seconds)&&seconds<0)return {success:false,error:'expired'};
+      const normalizedExpiresIn=Number.isFinite(seconds)&&seconds>0?Math.max(1,Math.floor(seconds)):300;
       const qrData: QrLoginResult = { qrCodeDataUrl, expiresIn: normalizedExpiresIn, sessionId };
 
       // 记录会话状态与过期时间（如果提供）
       this.qrSession = {
-        active: true,
+        active: true, auth,
         cancelled: false,
         expireAt: typeof normalizedExpiresIn === 'number' ? Date.now() + normalizedExpiresIn * 1000 : undefined,
         sessionId
@@ -265,6 +279,7 @@ export class TokenManager extends EventEmitter {
       this.emit('qrCodeReady', { qrCode: qrData });
       return { success: true, qrCode: qrData };
     } catch (error) {
+      if(rev!==this.qrRevision)return {success:false,error:'cancelled'};
       const errorMsg = `QR login failed: ${error instanceof Error ? error.message : String(error)}`;
       this.logManager.addLog('TokenManager', errorMsg, 'error');
       this.emit('loginFailed', { error: errorMsg });
@@ -276,7 +291,16 @@ export class TokenManager extends EventEmitter {
    * 检查二维码登录状态
    * @returns 登录状态检查结果
    */
-  public async checkQRLoginStatus(): Promise<{ success: boolean; tokenInfo?: ExtendedTokenInfo; error?: string }> {
+  public checkQRLoginStatus(){
+    const session=this.qrSession;
+    if(!session.active||session.cancelled)return Promise.resolve({success:false,error:'cancelled',tokenInfo:undefined});
+    if(this.qrCheckTask?.session===session)return this.qrCheckTask.pending;
+    const pending=this.readQrStatus().finally(()=>{if(this.qrCheckTask?.session===session)this.qrCheckTask=undefined});
+    this.qrCheckTask={session,pending};
+    return pending;
+  }
+
+  private async readQrStatus(): Promise<{ success: boolean; tokenInfo?: ExtendedTokenInfo; error?: string }> {
     try {
       // 取消与过期检查优先处理
       if (this.qrSession.cancelled) {
@@ -292,14 +316,17 @@ export class TokenManager extends EventEmitter {
       }
 
       // 兼容需要 sessionId 的实现
-      const status = await ((this.api.auth as any).checkQrLoginStatus?.(this.qrSession.sessionId) ?? this.api.auth.checkQrLoginStatus());
+      const session=this.qrSession;
+      const status=await (session.auth as any).checkQrLoginStatus(session.sessionId);
 
+      if(session!==this.qrSession||!session.active||session.cancelled)return {success:false,error:'cancelled'};
+      if(session.expireAt && Date.now()>=session.expireAt){session.active=false;return {success:false,error:'expired'}}
       if (status?.success && status?.data) {
         const d: any = status.data;
         const ti: any = d.tokenInfo || {};
 
         const tokenInfo: ExtendedTokenInfo = {
-          userID: ti.userID || d.userId || '',
+          userID: ti.userID || ti.userId || d.userID || d.userId || '',
           securityKey: ti.securityKey || '',
           serviceToken: ti.serviceToken || (typeof d.token === 'string' ? d.token : ''),
           deviceID: ti.deviceID || ti.deviceId || '',
@@ -308,7 +335,9 @@ export class TokenManager extends EventEmitter {
           isValid: true
         };
 
+        if(!/^[1-9]\d*$/.test(String(tokenInfo.userID))||!tokenInfo.serviceToken)return {success:false,error:'No token info received'};
         await this.setTokenInfo(tokenInfo);
+        if(session!==this.qrSession||session.cancelled)return {success:false,error:'cancelled'};
         this.emit('loginSuccess', { tokenInfo });
         this.logManager.addLog('TokenManager', 'Login successful', 'info');
         this.qrSession.active = false;
@@ -345,6 +374,7 @@ export class TokenManager extends EventEmitter {
    * 取消当前二维码登录会话
    */
   public cancelQrLogin(): { success: boolean } {
+    this.qrRevision++;
     this.qrSession.cancelled = true;
     this.qrSession.active = false;
     this.emit('loginFailed', { error: 'cancelled' });
@@ -355,17 +385,20 @@ export class TokenManager extends EventEmitter {
    * 刷新令牌
    * @returns 刷新结果
    */
-  public async refreshToken(): Promise<{ success: boolean; qrCode?: QrLoginResult; message?: string }> {
+  public async refreshToken(interactive=true): Promise<{ success: boolean; qrCode?: QrLoginResult; message?: string }> {
     if (this.isRefreshing) {
       return { success: false, message: 'Token refresh already in progress' };
     }
 
     this.isRefreshing = true;
+    const current=this.tokenInfo;
+    const version=this.qrRevision;
+    const stale=()=>this.tokenInfo!==current||version!==this.qrRevision;
 
     try {
       if (!this.tokenInfo) {
         // 没有令牌信息，需要重新登录
-        const qrResult = await this.loginWithQRCode();
+        const qrResult = interactive&&!stale()?await this.loginWithQRCode():{qrCode:undefined};
         return {
           success: false,
           qrCode: qrResult.qrCode,
@@ -377,7 +410,7 @@ export class TokenManager extends EventEmitter {
       const refreshFn = (this.api.auth as any).refreshToken;
       if (typeof refreshFn !== 'function') {
         // 不支持刷新接口，提示重新登录
-        const qrResult = await this.loginWithQRCode();
+        const qrResult = interactive&&!stale()?await this.loginWithQRCode():{qrCode:undefined};
         return {
           success: false,
           qrCode: qrResult.qrCode,
@@ -386,6 +419,7 @@ export class TokenManager extends EventEmitter {
       }
 
       const refreshResult = await refreshFn.call(this.api.auth);
+      if(stale())return {success:false,message:'Session changed'};
 
       if (refreshResult?.success && refreshResult?.data) {
         const newTokenInfo: ExtendedTokenInfo = {
@@ -400,7 +434,7 @@ export class TokenManager extends EventEmitter {
         return { success: true, message: 'Token refreshed successfully' };
       } else {
         // 刷新失败，需要重新登录
-        const qrResult = await this.loginWithQRCode();
+        const qrResult = interactive&&!stale()?await this.loginWithQRCode():{qrCode:undefined};
         return {
           success: false,
           qrCode: qrResult.qrCode,
@@ -414,7 +448,7 @@ export class TokenManager extends EventEmitter {
         'error'
       );
       // 刷新出错，需要重新登录
-      const qrResult = await this.loginWithQRCode();
+      const qrResult = interactive&&!stale()?await this.loginWithQRCode():{qrCode:undefined};
       return {
         success: false,
         qrCode: qrResult.qrCode,
@@ -433,12 +467,7 @@ export class TokenManager extends EventEmitter {
       // 清除令牌信息
       await this.clearTokenInfo();
       
-      // 停止刷新定时器
-      if (this.tokenRefreshTimer) {
-        clearTimeout(this.tokenRefreshTimer);
-        this.tokenRefreshTimer = undefined;
-      }
-
+      if(this.tokenInfo)return;
       this.emit('logout');
       this.logManager.addLog('TokenManager', 'Logged out successfully', 'info');
     } catch (error) {
@@ -457,21 +486,16 @@ export class TokenManager extends EventEmitter {
    */
   private async setTokenInfo(tokenInfo: ExtendedTokenInfo): Promise<void> {
     const wasAuthenticated = this.isAuthenticated();
-    this.tokenInfo = tokenInfo;
-    console.log('[TokenManager] setTokenInfo', {
-      userID: tokenInfo.userID,
-      deviceID: tokenInfo.deviceID,
-      serviceTokenPresent: !!tokenInfo.serviceToken,
-      cookiesCount: Array.isArray(tokenInfo.cookies) ? tokenInfo.cookies.length : 0,
-      cookieNames: Array.isArray(tokenInfo.cookies) ? tokenInfo.cookies.map((c: any) => c.name) : []
-    });
-    
     // 保存到文件
     const keep = !!this.configManager.get<boolean>('auth.keepLogin', true);
     if (keep) {
-      await this.saveTokenInfo(tokenInfo);
+      try{this.saveTokenInfo(tokenInfo)}catch{
+        await this.clearStoredTokenInfo()
+        this.logManager.addLog('TokenManager','凭据未能安全保存，本次登录仅在内存有效','warn')
+      }
     }
     
+    this.tokenInfo=tokenInfo;
     // 同步令牌到统一 API 实例
     try {
       const ensuredDeviceId = tokenInfo.deviceID && tokenInfo.deviceID.length > 0 
@@ -512,7 +536,13 @@ export class TokenManager extends EventEmitter {
       if (!keep) return;
       if (fs.existsSync(this.secretsPath)) {
         const data = fs.readFileSync(this.secretsPath, 'utf8');
-        const parsed = JSON.parse(data);
+        const envelope=JSON.parse(data)
+        if (envelope?.format!=='safeStorage-v1'||!safeStorage.isEncryptionAvailable()) {
+          await this.clearStoredTokenInfo()
+          this.logManager.addLog('TokenManager','旧格式登录状态已移除，请重新登录','warn')
+          return
+        }
+        const parsed=JSON.parse(safeStorage.decryptString(Buffer.from(envelope.ciphertext,'base64')))
         if (parsed && parsed.userID) {
           this.tokenInfo = { ...parsed, isValid: true };
           this.logManager.addLog('TokenManager', 'Token info loaded from file', 'info');
@@ -523,7 +553,7 @@ export class TokenManager extends EventEmitter {
     } catch (error) {
       this.logManager.addLog(
         'TokenManager',
-        `Failed to load token info: ${error instanceof Error ? error.message : String(error)}`,
+        `Failed to load protected login`,
         'error'
       );
     }
@@ -533,14 +563,20 @@ export class TokenManager extends EventEmitter {
    * 保存令牌信息到文件
    * @param tokenInfo 令牌信息
    */
-  private async saveTokenInfo(tokenInfo: ExtendedTokenInfo): Promise<void> {
+  private saveTokenInfo(tokenInfo: ExtendedTokenInfo): void {
     try {
       const dir = path.dirname(this.secretsPath);
       if (!fs.existsSync(dir)) {
         fs.mkdirSync(dir, { recursive: true });
       }
 
-      fs.writeFileSync(this.secretsPath, JSON.stringify(tokenInfo, null, 2), 'utf8');
+      if(!safeStorage.isEncryptionAvailable()||(process.platform==='linux'&&safeStorage.getSelectedStorageBackend()==='basic_text'))throw Error('系统凭据保护不可用')
+      const ciphertext=safeStorage.encryptString(JSON.stringify(tokenInfo)).toString('base64')
+      const temp=this.secretsPath+'.'+process.pid+'.tmp'
+      try{
+        fs.writeFileSync(temp,JSON.stringify({format:'safeStorage-v1',ciphertext}),{flag:'wx',mode:0o600})
+        fs.renameSync(temp,this.secretsPath)
+      }finally{try{fs.unlinkSync(temp)}catch{}}
       this.logManager.addLog('TokenManager', 'Token info saved to file', 'info');
     } catch (error) {
       this.logManager.addLog(
@@ -573,13 +609,16 @@ export class TokenManager extends EventEmitter {
    * 公开：清除令牌信息，并同步清理 API 认证
    */
   public async clearTokenInfo(): Promise<void> {
+    this.qrRevision++;this.qrSession.cancelled=true;this.qrSession.active=false;
     const wasAuthenticated = this.isAuthenticated();
 
+    this.stopTokenTimers();
     // 清理内存令牌
     this.tokenInfo = null;
 
     // 清理持久化令牌
     await this.clearStoredTokenInfo();
+    if(this.tokenInfo)return;
 
     // 同步清除 API 认证令牌
     try {
@@ -656,64 +695,53 @@ export class TokenManager extends EventEmitter {
   /**
    * 启动令牌刷新定时器
    */
-  private startTokenRefreshTimer(): void {
-    // 清除现有定时器
-    if (this.tokenRefreshTimer) {
-      clearTimeout(this.tokenRefreshTimer);
-    }
-
-    if (!this.tokenInfo || !this.tokenInfo.expiresAt) {
-      return;
-    }
-
-    const now = Date.now();
-    const expiresAt = this.tokenInfo.expiresAt;
-    const timeUntilExpiry = expiresAt - now;
-
-    // 如果已经过期，立即尝试刷新
-    if (timeUntilExpiry <= 0) {
-      this.emit('tokenExpired', { message: 'Token has expired' });
-      this.refreshToken();
-      return;
-    }
-
-    // 在过期前5分钟开始提醒
-    const warningTime = Math.max(0, timeUntilExpiry - 5 * 60 * 1000);
-    
-    if (warningTime > 0) {
-      // 设置过期提醒定时器
-      setTimeout(() => {
-        this.emit('tokenExpiring', {
-          message: 'Token will expire soon',
-          expiresAt,
-          timeRemaining: Math.max(0, expiresAt - Date.now())
-        });
-      }, warningTime);
-    } else {
-      // 立即发出过期提醒
-      this.emit('tokenExpiring', {
-        message: 'Token will expire soon',
-        expiresAt,
-        timeRemaining: timeUntilExpiry
-      });
-    }
-
-    // 在过期前1分钟自动刷新
-    const refreshTime = Math.max(0, timeUntilExpiry - 60 * 1000);
-    this.tokenRefreshTimer = setTimeout(() => {
-      this.refreshToken();
-    }, refreshTime);
+  private stopTokenTimers():void {
+    clearTimeout(this.tokenRefreshTimer);
+    clearTimeout(this.tokenWarningTimer);
+    clearTimeout(this.expiryTimer);
+    this.expiryTimer=undefined;
+    this.tokenRefreshTimer=this.tokenWarningTimer=undefined;
   }
 
-  /**
-   * 销毁 TokenManager 实例
-   */
-  public destroy(): void {
-    if (this.tokenRefreshTimer) {
-      clearTimeout(this.tokenRefreshTimer);
-      this.tokenRefreshTimer = undefined;
+  private startTokenRefreshTimer(): void {
+    this.stopTokenTimers();
+    const info=this.tokenInfo;
+    const expiresAt=Number(info?.expiresAt);
+    if(!info || !Number.isFinite(expiresAt) || expiresAt<=0)return;
+    const remaining=expiresAt-Date.now();
+    // Node 对超过约 24.8 天的延时会立即触发，分段等待后再核对实际时间。
+    const later=(run:()=>void,delay:number)=>{
+      const timer=setTimeout(()=>{if(this.tokenInfo===info)run()},delay);
+      timer.unref?.();
+      return timer;
+    };
+    if(remaining>2147483647){
+      this.tokenRefreshTimer=later(()=>this.startTokenRefreshTimer(),2147483647);
+      return;
     }
-    
+    const expire=()=>this.emit('tokenExpired',{message:'Token has expired'});
+    if(remaining<=0){
+      expire();
+      if(typeof (this.api.auth as any).refreshToken==='function')void this.refreshToken(false);
+      return;
+    }
+    const warn=()=>this.emit('tokenExpiring',{message:'Token will expire soon',expiresAt,timeRemaining:Math.max(0,expiresAt-Date.now())});
+    if(remaining>300000)this.tokenWarningTimer=later(warn,remaining-300000);
+    else warn();
+    const canRefresh=typeof (this.api.auth as any).refreshToken==='function';
+    this.expiryTimer=later(expire,remaining);
+    if(canRefresh){
+      this.tokenRefreshTimer=later(()=>{void this.refreshToken(false)},Math.max(0,remaining-60000));
+    }
+  }
+
+  private expiryTimer?:NodeJS.Timeout;
+
+  public destroy(): void {
+    this.stopTokenTimers();
+    this.qrRevision++;
+    this.qrSession.active=false;
+    this.qrSession.cancelled=true;
     this.removeAllListeners();
     this.initialized = false;
     

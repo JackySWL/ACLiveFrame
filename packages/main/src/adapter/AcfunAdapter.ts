@@ -126,6 +126,11 @@ export class AcfunAdapter extends EventEmitter {
   private tokenManager: TokenManager;
   /** 连接池管理器 */
   private connectionPool: AcfunApiConnectionPool;
+  private readonly ownsPool: boolean;
+  private lease?: string;
+  private generation = 0;
+  private failedHealthChecks = 0;
+  private readonly authCleanup: Array<() => void> = [];
   /** 连接错误处理器 */
   private connectionErrorHandler: ConnectionErrorHandler;
   /** 重连定时器 */
@@ -179,6 +184,7 @@ export class AcfunAdapter extends EventEmitter {
 
     // 初始化依赖组件
     this.tokenManager = TokenManager.getInstance();
+    this.ownsPool = !connectionPool;
     this.connectionPool = connectionPool || new AcfunApiConnectionPool();
     this.connectionErrorHandler = new ConnectionErrorHandler();
 
@@ -203,19 +209,23 @@ export class AcfunAdapter extends EventEmitter {
    */
   private setupEventListeners(): void {
     // TokenManager 事件
-    this.tokenManager.on('loginSuccess', () => {
+    const listen = (name:string, handler:(...args:any[])=>void) => {
+      this.tokenManager.on(name, handler);
+      this.authCleanup.push(() => this.tokenManager.off(name, handler));
+    };
+    listen('loginSuccess', () => {
       this.emit('authenticated');
       if (this.config.debug) {
         console.log('[AcfunAdapter] Authentication successful');
       }
     });
 
-    this.tokenManager.on('loginFailed', (error: Error) => {
+    listen('loginFailed', (error: Error) => {
       this.emit('auth-failed', error);
       this.handleConnectionError(error);
     });
 
-    this.tokenManager.on('tokenExpiring', () => {
+    listen('tokenExpiring', () => {
       if (this.config.debug) {
         console.log('[AcfunAdapter] Token expiring, refreshing...');
       }
@@ -366,21 +376,30 @@ export class AcfunAdapter extends EventEmitter {
     }
 
     this.isConnecting = true;
+    const generation = ++this.generation;
     this.setConnectionState(ConnectionState.CONNECTING);
 
     try {
       // 确保用户已认证
       await this.ensureAuthentication();
+      if (generation !== this.generation) throw Error('连接已取消');
 
       // 从连接池获取 API 实例
       const connection = await this.connectionPool.acquire('danmu', {
         roomId: this.config.roomId
       });
       
+      if (generation !== this.generation) {
+        this.connectionPool.release(connection.id);
+        if (this.ownsPool && this.isdestroyed) this.connectionPool.cleanup();
+        throw Error('连接已取消');
+      }
+      this.lease = connection.id;
       this.api = connection.api;
 
       // 启动弹幕服务
-      await this.startDanmuService();
+      await this.startDanmuService(generation);
+      if (generation !== this.generation) throw Error('连接已取消');
 
       // 设置心跳
       this.startHeartbeat();
@@ -397,7 +416,10 @@ export class AcfunAdapter extends EventEmitter {
       }
 
     } catch (error) {
-      this.handleConnectionError(error as Error);
+      if (generation === this.generation) {
+        this.releaseLease();
+        this.handleConnectionError(error as Error);
+      }
       if (process.env.ACFRAME_DEBUG_LOGS === '1') {
         try { console.log('[Adapter] connect fail roomId=' + String(this.config.roomId) + ' err=' + String((error as any)?.message || error)); } catch {}
       }
@@ -414,37 +436,33 @@ export class AcfunAdapter extends EventEmitter {
    * 
    * @returns Promise<void> 断开完成的 Promise
    */
-  async disconnect(): Promise<void> {
-    if (this.connectionState === ConnectionState.DISCONNECTED) {
-      return;
-    }
+  private releaseLease(): void {
+    if (this.lease !== undefined) this.connectionPool.release(this.lease);
+    this.lease = undefined;
+  }
 
+  async disconnect(): Promise<void> {
+    ++this.generation;
     this.setConnectionState(ConnectionState.DISCONNECTED);
 
     // 清理定时器
     this.clearTimers();
 
     // 停止弹幕服务
-    if (this.api) {
+    if (this.api && this.danmuSessionId) {
       try {
         await this.stopDanmuService();
       } catch (error) {
         console.warn('[AcfunAdapter] Error stopping danmu service:', error);
       }
-      try {
-        if (this.api?.danmu && typeof this.api.danmu.getSessionsByLiver === 'function' && typeof this.api.danmu.stopSessions === 'function') {
-          const existing = this.api.danmu.getSessionsByLiver(String(this.config.roomId));
-          const ids = existing && existing.success && Array.isArray(existing.data) ? existing.data.map((s: any) => s.sessionId).filter((x: any) => !!x) : [];
-          if (ids.length) { await this.api.danmu.stopSessions(ids); }
-        }
-        if (this.api?.danmu && typeof (this.api.danmu as any).cleanupFailedSessions === 'function') {
-          try { (this.api.danmu as any).cleanupFailedSessions(); } catch {}
-        }
-      } catch {}
     }
 
     // 释放 API 实例
+    this.releaseLease();
     this.api = null;
+    this.currentLiveId = null;
+    this.currentStreamInfo = null;
+    this.failedHealthChecks = 0;
     
     // 清理弹幕会话ID
     this.danmuSessionId = null;
@@ -480,6 +498,7 @@ export class AcfunAdapter extends EventEmitter {
       await this.connect();
     } catch (error) {
       console.error('[AcfunAdapter] Reconnection failed:', error);
+      if (!this.config.autoReconnect || this.isdestroyed) throw error;
       
       if (this.reconnectAttempts < this.config.maxReconnectAttempts) {
         this.scheduleReconnect();
@@ -499,7 +518,9 @@ export class AcfunAdapter extends EventEmitter {
    * @returns Promise<void> 销毁完成的 Promise
    */
   async destroy(): Promise<void> {
+    if (this.isdestroyed) return;
     this.isdestroyed = true;
+    for (const detach of this.authCleanup.splice(0)) detach();
 
     // 断开连接
     await this.disconnect();
@@ -509,6 +530,7 @@ export class AcfunAdapter extends EventEmitter {
 
     // 销毁组件
     this.connectionErrorHandler.destroy();
+    if (this.ownsPool) this.connectionPool.cleanup();
 
     // 移除所有事件监听器
     this.removeAllListeners();
@@ -610,7 +632,7 @@ export class AcfunAdapter extends EventEmitter {
    * 启动弹幕服务
    * @private
    */
-  private async startDanmuService(): Promise<void> {
+  private async startDanmuService(generation: number): Promise<void> {
     if (!this.api) {
       throw new Error('API instance not available');
     }
@@ -618,6 +640,7 @@ export class AcfunAdapter extends EventEmitter {
     await this.tokenManager.getTokenInfo();
 
     for (let attempt = 0; attempt < 2; attempt++) {
+      if (generation !== this.generation) throw Error('连接已取消');
       try {
         if (this.api.danmu && typeof this.api.danmu.getSessionsByLiver === 'function' && typeof this.api.danmu.stopSessions === 'function') {
           const existing = this.api.danmu.getSessionsByLiver(String(this.config.roomId));
@@ -627,8 +650,11 @@ export class AcfunAdapter extends EventEmitter {
           }
         }
 
+        if (generation !== this.generation) throw Error('连接已取消');
         if (this.api.danmu && typeof this.api.danmu.startDanmu === 'function') {
-          const result = await this.api.danmu.startDanmu(this.config.roomId, (event: any) => {
+          const service = this.api.danmu;
+          const result = await service.startDanmu(this.config.roomId, (event: any) => {
+            if (generation !== this.generation || this.isdestroyed) return;
             try {
               const t = String((event && (event.type || event.action || event.messageType)) || '');
               const tsIn = Number(event?.timestamp || event?.sendTime || Date.now());
@@ -640,7 +666,11 @@ export class AcfunAdapter extends EventEmitter {
             this.handleDanmuEvent(event);
           });
 
-          if (result.success && result.data) {
+          if (generation !== this.generation) {
+            if (result.success && result.data?.sessionId) await service.stopDanmu(result.data.sessionId);
+            throw Error('连接已取消');
+          }
+          if (result.success && result.data?.sessionId) {
             this.danmuSessionId = result.data.sessionId;
             const si = (result as any)?.data?.StreamInfo ?? (result as any)?.data?.streamInfo ?? null;
             if (si) {
@@ -662,6 +692,7 @@ export class AcfunAdapter extends EventEmitter {
         }
         throw new Error('DanmuService.startDanmu method not available');
       } catch (error: any) {
+        if (generation !== this.generation) throw error;
         const msg = String((error && (error.message || error)) || '');
         let sid: string | null = null;
         try {
@@ -725,9 +756,10 @@ export class AcfunAdapter extends EventEmitter {
    * @private
    */
   private handleDanmuEvent(event: any): void {
-    console.log(`[DANMU-RECV] AcfunAdapter.handleDanmuEvent - 收到弹幕事件，类型: ${event?.type || 'unknown'}, 房间: ${this.config.roomId}`);
+    // The SDK replays recent comments one at a time before the recentComment batch.
+    // Keep them out of live interactions, notifications and automatic replies on reconnect.
+    if (event?.isHistory === true || event?.danmuInfo?.isHistory === true || event?.raw?.isHistory === true) return;
     if (!event || typeof event !== 'object') {
-      console.log(`[DANMU-RECV] AcfunAdapter.handleDanmuEvent - 事件无效，跳过处理`);
       return;
     }
 
@@ -738,33 +770,31 @@ export class AcfunAdapter extends EventEmitter {
       // } catch {}
 
       if (event && event.danmuInfo) {
-        console.log(`[DANMU-RECV] AcfunAdapter.handleDanmuEvent - 检测到danmuInfo，开始处理`);
         this.processDanmuInfo(event.danmuInfo, event);
         return;
       }
       // 根据事件类型分发处理
-      console.log(`[DANMU-RECV] AcfunAdapter.handleDanmuEvent - 开始分发事件类型: ${event.type}`);
       switch (event.type) {
         case 'comment':
         case 'danmu':
-          console.log(`[DANMU-RECV] AcfunAdapter.handleDanmuEvent - 处理弹幕消息`);
           this.handleDanmuMessage(event);
           break;
         case 'gift':
-          console.log(`[DANMU-RECV] AcfunAdapter.handleDanmuEvent - 处理礼物消息`);
           this.handleGiftMessage(event);
           break;
         case 'like':
-          console.log(`[DANMU-RECV] AcfunAdapter.handleDanmuEvent - 处理点赞消息`);
           this.handleLikeMessage(event);
           break;
         case 'enter':
-          console.log(`[DANMU-RECV] AcfunAdapter.handleDanmuEvent - 处理进入消息`);
           this.handleEnterMessage(event);
           break;
         case 'follow':
-          console.log(`[DANMU-RECV] AcfunAdapter.handleDanmuEvent - 处理关注消息`);
           this.handleFollowMessage(event);
+          break;
+        case 'richText':
+        case 'joinClub':
+        case 'shareLive':
+          this.emitUnifiedEvent(event.type, event);
           break;
         case 'bananaCount': {
           const summary = String(event?.data ?? event?.count ?? '');
@@ -868,7 +898,6 @@ export class AcfunAdapter extends EventEmitter {
   }
 
   private processDanmuInfo(di: any, parent?: any): void {
-    console.log(`[DANMU-RECV] AcfunAdapter.processDanmuInfo - 开始处理弹幕信息，房间: ${this.config.roomId}`);
     try {
       const tHint = String(parent?.type || parent?.action || parent?.messageType || parent?.signalType || '');
       const st = String(di?.type || di?.signalType || tHint || '');
@@ -891,9 +920,7 @@ export class AcfunAdapter extends EventEmitter {
       const baseText = merged?.content ?? merged?.comment?.content ?? merged?.message ?? merged?.text ?? null;
       const content = giftName ? String(giftName) + (giftCount ? ' x' + String(giftCount) : '') + (merged?.value ? ' (value ' + String(merged.value) + ')' : '')
         : (likeVal != null ? 'like ' + String(likeVal) : baseText);
-      console.log(`[DANMU-RECV] AcfunAdapter.processDanmuInfo - 调用handleActionSignal`);
       this.handleActionSignal({ ...merged, signalType: st || tHint, parentType: tHint, timestamp: ts, userId, userInfo: { userID: Number(userId) || 0, nickname: String(userName || '') }, content, raw: parent || di });
-      console.log(`[DANMU-RECV] AcfunAdapter.processDanmuInfo - 弹幕信息处理完成`);
     } catch (e) {
       console.error('[AcfunAdapter] Error processing danmuInfo:', e);
     }
@@ -906,7 +933,6 @@ export class AcfunAdapter extends EventEmitter {
       const userId = event?.userId ?? event?.user?.id ?? event?.userInfo?.userID ?? event?.payload?.[0]?.userId ?? null;
       const userName = event?.username ?? event?.user?.name ?? event?.userInfo?.nickname ?? event?.payload?.[0]?.userName ?? null;
       const content = event?.content ?? event?.comment?.content ?? event?.payload?.[0]?.comment?.content ?? event?.message ?? event?.text ?? null;
-      console.info('[Adapter] ActionSignal type=' + st + ' room=' + String(this.config.roomId) + ' user=' + String(userName || '') + '(' + String(userId || '') + ')' + ' content="' + String(content || '') + '" ts=' + String(ts));
       const at = String(event?.actionType || '').toLowerCase();
       const tLower = String(event?.type || '').toLowerCase();
       const sLower = String(st || '').toLowerCase();
@@ -930,6 +956,11 @@ export class AcfunAdapter extends EventEmitter {
       // 获取完整的用户信息，优先使用 danmuInfo 中的完整信息
       const completeUserInfo = event?.danmuInfo?.userInfo || event?.userInfo || { userID: Number(userId) || 0, nickname: String(userName || '') };
       event.userInfo = completeUserInfo;
+      const extra = /rich.?text/i.test(st) ? 'richText' : /join.?club/i.test(st) ? 'joinClub' : /share.?live/i.test(st) ? 'shareLive' : '';
+      if (extra) {
+        this.emitUnifiedEvent(extra, {timestamp:ts,userId,userInfo:completeUserInfo,content,raw:event});
+        return;
+      }
       if (String(st).toLowerCase().includes('comment')) {
         this.handleDanmuMessage({ timestamp: ts, userId, userInfo: completeUserInfo, content, raw: event });
         return;
@@ -1007,7 +1038,6 @@ export class AcfunAdapter extends EventEmitter {
    * @private
    */
   private handleDanmuMessage(data: any): void {
-    console.log(`[DANMU-RECV] AcfunAdapter.handleDanmuMessage - 开始处理弹幕消息，房间: ${this.config.roomId}`);
     try {
       // 直接使用标准的 DanmuMessage 结构
       const message: DanmuMessage = {
@@ -1016,12 +1046,9 @@ export class AcfunAdapter extends EventEmitter {
         roomId: this.config.roomId
       };
 
-      console.log(`[DANMU-RECV] AcfunAdapter.handleDanmuMessage - 发射danmu事件`);
       this.safeEmit('danmu', message);
       // 发射统一事件
-      console.log(`[DANMU-RECV] AcfunAdapter.handleDanmuMessage - 发射统一事件danmaku`);
       this.emitUnifiedEvent('danmaku', message);
-      console.log(`[DANMU-RECV] AcfunAdapter.handleDanmuMessage - 弹幕消息处理完成`);
     } catch (error) {
       console.error('[AcfunAdapter] Error handling danmu message:', error);
       this.safeEmit('error', error instanceof Error ? error : new Error(String(error)));
@@ -1120,7 +1147,6 @@ export class AcfunAdapter extends EventEmitter {
    * 统一事件发射：将上游消息标准化为 NormalizedEvent 并通过 'event' 推送
    */
   private emitUnifiedEvent(type: NormalizedEventType, message: any): void {
-    console.log(`[DANMU-RECV] AcfunAdapter.emitUnifiedEvent - 开始发射统一事件，类型: ${type}, 房间: ${this.config.roomId}`);
     try {
       const raw = message?.raw ?? message;
       const ts = Number(message?.timestamp ?? message?.sendTime ?? Date.now());
@@ -1141,7 +1167,6 @@ export class AcfunAdapter extends EventEmitter {
         raw
       });
 
-      console.log(`[DANMU-RECV] AcfunAdapter.emitUnifiedEvent - 发射统一事件完成，事件ID: ${normalized.room_id}-${type}-${ts}`);
       this.safeEmit('event', normalized);
       if (process.env.ACFRAME_DEBUG_LOGS === '1') {
         // try {
@@ -1177,7 +1202,11 @@ export class AcfunAdapter extends EventEmitter {
       try {
         if (this.api.danmu && this.danmuSessionId) {
           const health = this.api.danmu.getSessionHealth(this.danmuSessionId);
-          // 可根据需要使用 health 数据做日志或状态更新（省略）
+          // A silent audience is normal. Only act on a lost session or closed socket.
+          const ws = health?.data?.healthData?.wsState;
+          if (health?.success === false || ws === 2 || ws === 3) {
+            if (++this.failedHealthChecks >= 2) throw Error('弹幕采集会话已断开');
+          } else this.failedHealthChecks = 0;
         }
       } catch (error) {
         if (this.config.debug) {
@@ -1205,9 +1234,12 @@ export class AcfunAdapter extends EventEmitter {
    * @private
    */
   private handleConnectionError(error: Error): void {
+    if (this.isdestroyed) return;
     console.error('[AcfunAdapter] Connection error:', error);
     
-    this.emit('error', error);
+    this.safeEmit('error', error);
+    this.clearHeartbeat();
+    this.setConnectionState(ConnectionState.FAILED);
     
     if (this.config.autoReconnect && !this.isDestroyed()) {
       let delay = this.config.reconnectInterval;

@@ -29,6 +29,7 @@
     </div>
 
 
+    <StudioApplets />
     <!-- 过滤栏已移除；搜索迁移至列表卡片头部 -->
 
     <!-- 插件列表 -->
@@ -181,6 +182,7 @@ import { ref, computed, onMounted, watch, h, resolveComponent } from 'vue';
 import { useRouter } from 'vue-router';
 import { usePluginStore } from '../stores/plugin';
 import type { PluginInfo } from '../stores/plugin';
+import StudioApplets from '../components/StudioApplets.vue';
 import PluginDetail from '../components/PluginDetail.vue';
 import PluginDevTools from '../components/PluginDevTools.vue';
 import { resolvePrimaryHostingType, buildOverlayFrameUrl } from '../utils/hosting';

@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, onScopeDispose } from 'vue';
 import type { RoomStatusEventPayload } from '../types/events';
 import { GlobalPopup } from '../services/globalPopup';
 import { reportReadonlyUpdate } from '../utils/readonlyReporter';
@@ -89,213 +89,153 @@ export const useRoomStore = defineStore('room', () => {
   }, { deep: true });
 
   // 动作
-  async function loadRooms() {
-    try {
-      isLoading.value = true;
-      error.value = null;
-      // 开发环境保护：在纯 Vite 预览中，window.electronApi 可能不存在
-      if (!window.electronApi?.room) {
-        return
-       
+  const connecting=new Set<string>();
+  // A successful auto-connect, or an explicit disconnect, lasts for this
+  // broadcast. A late status lookup must never undo a manual disconnect.
+  const autoSessions=new Map<string,{live:string; next:number; failures:number}>();
+  function holdSession(room:Room){
+    autoSessions.set(room.id,{live:room.liveId,next:Infinity,failures:0});
+  }
+  let roomLoad:Promise<void>|undefined, refreshing:Promise<void>|undefined;
+  let initialized=false,disposed=false;
+  const revisions=new Map<string,number>();
+  const bump=(id:string)=>revisions.set(id,(revisions.get(id)||0)+1);
+  function loadRooms(){
+    if(!roomLoad)roomLoad=readRooms().finally(()=>{roomLoad=undefined});
+    return roomLoad;
+  }
+  async function readRooms(){
+    if(!window.electronApi?.room)return;
+    isLoading.value=true;error.value=null;
+    try{
+      if(!initialized){rooms.value=readRoomsFromStorage();initialized=true;}
+      const result=await window.electronApi.room.list();
+      if(disposed)return;
+      if('error' in result)throw Error(result.error);
+      const known=new Set(rooms.value.map(r=>r.id));
+      for(const info of result.rooms||[]){
+        const id=String(info.roomId);
+        if(!/^[1-9]\d*$/.test(id)||!Number.isSafeInteger(+id)||known.has(id))continue;
+        known.add(id);
+        const item=newRoomRecord(id);
+        item.status=mapToRoomStatus(info.status);
+        rooms.value.push(item);
       }
-       // 使用真实的preload API获取房间列表
-      const result = await window.electronApi?.room.list();
-      
-      if ('error' in result) {
-        throw new Error(result.error);
-      }
-      
-      if ('rooms' in result) {
-        const savedRooms = readRoomsFromStorage();
-        rooms.value = savedRooms;
-        const ids = result.rooms.map((r: any) => String(r.roomId));
-        const missingIds = ids.filter(id => !rooms.value.find(x => x.id === id));
-        isLoading.value = false;
-        try {
-          const tasks = missingIds.map(async (id) => {
-            try {
-              const detailRes = await window.electronApi?.room.details(id);
-              if (detailRes && detailRes.success && detailRes.data) {
-                const d = detailRes.data;
-                const mappedStatus = mapToRoomStatus(d.status || 'disconnected');
-                const newRoom: Room = {
-                  id: String(d.roomId || id),
-                  liveId: typeof d.liveId === 'string' && d.liveId ? String(d.liveId) : '',
-                  liverUID: String(d.streamer?.userId || String(id)),
-                  title: typeof d.title === 'string' ? d.title : `直播间 ${id}`,
-                  coverUrl: typeof d.coverUrl === 'string' ? d.coverUrl : '',
-                  onlineCount: typeof d.viewerCount === 'number' ? d.viewerCount : 0,
-                  status: mappedStatus,
-                  likeCount: typeof d.likeCount === 'number' ? d.likeCount : 0,
-                  startTime: typeof d.startTime === 'number' ? d.startTime : Date.now(),
-                  connectedAt: undefined,
-                  lastEventAt: undefined,
-                  streamer: {
-                    userId: String(d.streamer?.userId || String(id)),
-                    userName: String(d.streamer?.userName || `主播${id}`),
-                    avatar: String(d.streamer?.avatar || ''),
-                    level: typeof d.streamer?.level === 'number' ? d.streamer.level : 0
-                  },
-                  category: '游戏',
-                  subCategory: '其他游戏',
-                  name: `直播间 ${id}`,
-                  uperName: String(d.streamer?.userName || `主播${id}`),
-                  avatar: String(d.streamer?.avatar || ''),
-                  isLive: mappedStatus === 'connected',
-                  viewerCount: typeof d.viewerCount === 'number' ? d.viewerCount : 0,
-                  lastUpdate: new Date(),
-                  url: (typeof d.liveId === 'string' && d.liveId ? `https://live.acfun.cn/live/${String(d.liveId)}` : ''),
-                  priority: 5,
-                  label: '',
-                  autoConnect: false,
-                  notifyOnLiveStart: false
-                };
-                rooms.value.push(newRoom);
-                saveRoomsToStorage();
-              }
-            } catch (e) {
-              console.warn(`details failed for room ${id}:`, e);
-            }
-          });
-          await Promise.allSettled(tasks);
-        } catch {}
-      }
-      
-      // 启动首次刷新：更新 isLive，并基于最新状态执行自动连接与开播通知
-      const prevLiveMap = new Map<string, boolean>(rooms.value.map(r => [r.id, !!r.isLive]));
-      try {
-        await refreshRoomStatus();
-      } catch {}
-      
-      // 自动连接：仅在房间直播中且启用自动连接时连接采集
-      try {
-        const toConnect = rooms.value.filter(r => r.autoConnect && r.isLive);
-        await Promise.allSettled(toConnect.map(async (r) => {
-          try { await window.electronApi?.room.connect(r.id); } catch {}
-        }));
-      } catch {}
-      
-      try {
-        const accountRaw = localStorage.getItem('userInfo');
-        const myUid = accountRaw ? Number(JSON.parse(accountRaw).userID || 0) : 0;
-        rooms.value.forEach(r => {
-          const before = prevLiveMap.get(r.id) === true;
-          const after = !!r.isLive === true;
-          const enabled = !!(r as any).notifyOnLiveStart;
-          const liverUidNum = Number(String(r.liverUID || r.streamer?.userId || '0')) || 0;
-          if (!before && after && enabled && (myUid === 0 || myUid !== liverUidNum)) {
-            emitLiveStartNotification(r, myUid);
-          }
-        });
-      } catch {}
-
-      try {
-        if (!hasStartupNotified) {
-          const accountRaw = localStorage.getItem('userInfo');
-          const myUid = accountRaw ? Number(JSON.parse(accountRaw).userID || 0) : 0;
-          rooms.value.forEach(r => {
-            const before = prevLiveMap.get(r.id) === true;
-            const after = !!r.isLive === true;
-            const enabled = !!(r as any).notifyOnLiveStart;
-            const liverUidNum = Number(String(r.liverUID || r.streamer?.userId || '0')) || 0;
-            if (before && after && enabled && (myUid === 0 || myUid !== liverUidNum)) {
-              emitLiveStartNotification(r, myUid);
-            }
-          });
-          hasStartupNotified = true;
+      await refreshRoomStatus();
+    }catch(err){error.value=err instanceof Error?err.message:'加载房间列表失败'}
+    finally{isLoading.value=false}
+  }
+  function refreshRoomStatus(){
+    if(!refreshing)refreshing=refreshAll().finally(()=>{refreshing=undefined});
+    return refreshing;
+  }
+  // Limit concurrent remote lookups. Match the object actually requested, not its current position.
+  async function refreshAll(){
+    if(!window.electronApi?.room || !rooms.value.length)return;
+    const list=rooms.value.slice(),startup=!hasStartupNotified;
+    isRefreshing.value=true;
+    let cursor=0;
+    try{
+      const worker=async()=>{
+        while(cursor<list.length){
+          const room=list[cursor++];
+          if(getRoomById(room.id)!==room)continue;
+          await refreshOne(room,startup);
         }
-      } catch {}
-    } catch (err) {
-      console.error('Failed to load rooms:', err);
-      error.value = err instanceof Error ? err.message : '加载房间列表失败';
-    } finally {
-      // isLoading 在上文合并后已置为 false；此处保持幂等
-      isLoading.value = false;
+      };
+      await Promise.all(Array.from({length:Math.min(4,list.length)},worker));
+      if(disposed)return;
+      hasStartupNotified=true;
+      saveRoomsToStorage();
+    }catch(err){error.value=err instanceof Error?err.message:'刷新房间状态失败'}
+    finally{isRefreshing.value=false}
+  }
+  async function refreshOne(room:Room,startup:boolean){
+    const id=room.id,token=revisions.get(id);
+    const [dt,st]=await Promise.allSettled([
+      window.electronApi?.room.details(id),window.electronApi?.room.status(id)
+    ]);
+    if(disposed || getRoomById(id)!==room || revisions.get(id)!==token)return;
+    if(st.status==='fulfilled' && st.value){
+      const result=st.value as any;
+      if(result.stale||result.code==='not_found')room.status='disconnected';
+      else if(typeof result.status==='string'){
+        room.status=mapToRoomStatus(result.status);
+        if(room.status==='connected'){
+          if(typeof result.isManager==='number')room.myManagerState=result.isManager;
+          if(result.streamInfo)room.streamInfo=result.streamInfo;
+        }
+      }
+    }
+    const response:any=dt.status==='fulfilled'?dt.value:null;
+    if(!response?.success || !response.data)return;
+    const d=response.data;
+    if(d.roomId!=null && String(d.roomId)!==id)return;
+    if(d.stale){
+      if(!room.streamer.userName)room.streamer.userName=d.streamer?.userName||'';
+      return;
+    }
+    const before=room.isLive;
+    if(typeof d.isLive==='boolean')room.isLive=d.isLive;
+    if(!room.isLive){
+      room.liveId='';
+      room.myManagerState=undefined;
+      room.streamInfo=undefined;
+    }
+    else if(d.liveId)room.liveId=String(d.liveId);
+    if(typeof d.title==='string')room.title=d.title;
+    if(typeof d.coverUrl==='string')room.coverUrl=d.coverUrl;
+    if(Number.isFinite(d.viewerCount))room.viewerCount=room.onlineCount=Math.max(0,d.viewerCount);
+    if(Number.isFinite(d.likeCount))room.likeCount=Math.max(0,d.likeCount);
+    if(Number.isFinite(d.startTime))room.startTime=d.startTime;
+    const user=d.streamer;
+    if(user?.userName)room.streamer.userName=user.userName;
+    if(user?.avatar)room.streamer.avatar=user.avatar;
+    if(Number.isFinite(user?.level))room.streamer.level=user.level;
+    if(!room.isLive || d.isLive!==true)return;
+    if((startup||!before)&&room.notifyOnLiveStart){
+      let self=0;
+      try{self=Number(JSON.parse(localStorage.getItem('userInfo')||'{}').userID)||0}catch{}
+      if(String(self)!==room.liverUID)emitLiveStartNotification(room,self);
+    }
+    if(room.autoConnect && st.status==='fulfilled' && st.value && !(st.value as any).stale &&
+        (['closed','disconnected'].includes((st.value as any).status)||(st.value as any).code==='not_found')){
+      await connectOnce(room);
+    }
+  }
+  async function connectOnce(room:Room){
+    const id=room.id;
+    if(disposed||!room.autoConnect||connecting.has(id)||getRoomById(id)!==room||room.status==='connected'||room.status==='connecting')return;
+    const last=autoSessions.get(id);
+    const same=last && (!room.liveId || !last.live || last.live===room.liveId);
+    if(same && Date.now()<last.next)return;
+    const attempt={live:room.liveId,next:Infinity,failures:same?last.failures:0};
+    autoSessions.set(id,attempt);
+    connecting.add(id);
+    const token=revisions.get(id);
+    room.status='connecting';
+    let ok=false;
+    try{
+      const r=await window.electronApi?.room.connect(id);
+      ok=!!r?.success || (r as any)?.code==='already_connected';
+      if(disposed||getRoomById(id)!==room||token!==revisions.get(id))return;
+      room.status=ok?'connected':'error';
+      if(room.status==='error')error.value=(r as any)?.error||'连接采集失败';
+    }catch{if(getRoomById(id)===room&&token===revisions.get(id))room.status='error';}
+    finally{
+      connecting.delete(id);
+      if(!ok && autoSessions.get(id)===attempt){
+        attempt.next=Date.now()+Math.min(300000,15000*2**Math.min(attempt.failures++,5));
+      }
     }
   }
 
-  async function refreshRoomStatus() {
-    if (rooms.value.length === 0) return;
-    // 开发环境保护：在纯 Vite 预览中，window.electronApi 可能不存在
-    if (!window.electronApi?.room) {
-      console.warn('[room] electronApi?.room 未初始化，跳过状态刷新（开发预览环境）');
-      return;
-    }
-    
-    if (isRefreshing.value) return;
-    isRefreshing.value = true;
-    try {
-      const prevLiveMap = new Map<string, boolean>(rooms.value.map(r => [r.id, !!r.isLive]));
-      const detailPromises = rooms.value.map(r => window.electronApi?.room.details(r.id));
-      const statusPromises = rooms.value.map(r => window.electronApi?.room.status(r.id));
-      const [detailResults, statusResults] = await Promise.all([
-        Promise.allSettled(detailPromises),
-        Promise.allSettled(statusPromises)
-      ]);
-
-      for (let i = 0; i < rooms.value.length; i++) {
-        const room = rooms.value[i];
-        const next: Partial<Room> = {};
-
-        const st = statusResults[i];
-        if (st && st.status === 'fulfilled') {
-          const sr: any = st.value;
-          if (sr && typeof sr.status === 'string') {
-            next.status = mapToRoomStatus(sr.status);
-          } else {
-            next.status = 'disconnected';
-          }
-        } else {
-          next.status = 'disconnected';
-        }
-
-        const dt = detailResults[i];
-        if (dt && dt.status === 'fulfilled') {
-          const detailRes: any = dt.value;
-          if (detailRes && detailRes.success && detailRes.data) {
-            const d = detailRes.data;
-            next.title = typeof d.title === 'string' ? d.title : room.title;
-            next.coverUrl = typeof d.coverUrl === 'string' ? d.coverUrl : room.coverUrl;
-            next.isLive = Boolean(d.isLive);
-            next.viewerCount = typeof d.viewerCount === 'number' ? d.viewerCount : room.viewerCount;
-            next.onlineCount = typeof d.viewerCount === 'number' ? d.viewerCount : room.onlineCount;
-            next.likeCount = typeof d.likeCount === 'number' ? d.likeCount : room.likeCount;
-            next.startTime = typeof d.startTime === 'number' ? d.startTime : (next.startTime ?? room.startTime);
-            next.streamer = {
-              userId: d.streamer?.userId || room.streamer.userId,
-              userName: d.streamer?.userName || room.streamer.userName,
-              avatar: d.streamer?.avatar || room.streamer.avatar,
-              level: typeof d.streamer?.level === 'number' ? d.streamer.level : room.streamer.level
-            } as Room['streamer'];
-          }
-        }
-
-        if (Object.keys(next).length) {
-          Object.assign(room, next);
-        }
-      }
-
-      saveRoomsToStorage();
-
-      try {
-        const accountRaw = localStorage.getItem('userInfo');
-        const myUid = accountRaw ? Number(JSON.parse(accountRaw).userID || 0) : 0;
-        rooms.value.forEach(r => {
-          const before = prevLiveMap.get(r.id) === true;
-          const after = !!r.isLive === true;
-          const enabled = !!(r as any).notifyOnLiveStart;
-          const liverUidNum = Number(String(r.liverUID || r.streamer?.userId || '0')) || 0;
-          if (!before && after && enabled && (myUid === 0 || myUid !== liverUidNum)) {
-            emitLiveStartNotification(r, myUid);
-          }
-        });
-      } catch {}
-    } catch (err) {
-      console.error('Failed to refresh room status:', err);
-      error.value = err instanceof Error ? err.message : '刷新房间状态失败';
-    } finally {
-      isRefreshing.value = false;
-    }
+  // Called only after a confirmed start, including a recovered platform reply.
+  async function collectStartedRoom(id:string,live:string){
+    const room=getRoomById(id);
+    if(!room||!live||disposed)return;
+    updateRoomSettings(id,{isLive:true,liveId:live,priority:0});
+    if(room.autoConnect)await connectOnce(room);
   }
 
   function emitLiveStartNotification(r: Room, myUid: number) {
@@ -305,14 +245,7 @@ export const useRoomStore = defineStore('room', () => {
     } catch {}
   }
 
-  async function addRoom(roomUrl: string) {
-    try {
-      isLoading.value = true;
-      error.value = null;
-      
-      // 从URL中提取房间ID
-      const roomId = roomUrl.split('/').pop() || roomUrl;
-      
+  function newRoomRecord(roomId:string):Room{
       const roomStatus: RoomStatus = 'disconnected';
       const connectedAt = Date.now();
       const eventCount = 0;
@@ -329,7 +262,7 @@ export const useRoomStore = defineStore('room', () => {
         status: roomStatus,
         likeCount: 0,
         startTime: connectedAt,
-        connectedAt: connectedAt,
+        connectedAt: null,
         lastEventAt: lastEventAt,
         streamer: {
           userId: String(roomId),
@@ -345,111 +278,76 @@ export const useRoomStore = defineStore('room', () => {
         isLive: isLive,
         viewerCount: eventCount,
         lastUpdate: new Date(lastEventAt),
-        url: roomUrl,
+        url: 'https://live.acfun.cn/live/'+roomId,
         priority: 5,
         label: '',
         autoConnect: false
       };
       
-      // 检查是否已存在
-      const existingIndex = rooms.value.findIndex(room => room.id === newRoom.id);
-      if (existingIndex >= 0) {
-        rooms.value[existingIndex] = newRoom;
-      } else {
-        rooms.value.push(newRoom);
-      }
-
-      
-      try {
-        const detailRes = await window.electronApi?.room.details(roomId);
-        if (detailRes && detailRes.success && detailRes.data) {
-          const d = detailRes.data;
-          const mappedStatus = mapToRoomStatus(d.status || newRoom.status);
-          updateRoomSettings(roomId, {
-            liveId: typeof d.liveId === 'string' && d.liveId ? String(d.liveId) : undefined,
-            title: typeof d.title === 'string' ? d.title : newRoom.title,
-            coverUrl: typeof d.coverUrl === 'string' ? d.coverUrl : newRoom.coverUrl,
-            status: mappedStatus,
-            isLive: Boolean(d.isLive),
-            viewerCount: typeof d.viewerCount === 'number' ? d.viewerCount : newRoom.viewerCount,
-            onlineCount: typeof d.viewerCount === 'number' ? d.viewerCount : newRoom.onlineCount,
-            likeCount: typeof d.likeCount === 'number' ? d.likeCount : newRoom.likeCount,
-            startTime: typeof d.startTime === 'number' ? d.startTime : newRoom.startTime,
-            streamer: {
-              userId: d.streamer?.userId || newRoom.streamer.userId,
-              userName: d.streamer?.userName || newRoom.streamer.userName,
-              avatar: d.streamer?.avatar || newRoom.streamer.avatar,
-              level: typeof d.streamer?.level === 'number' ? d.streamer.level : newRoom.streamer.level
-            }
-          });
-
-          if (Boolean(d.isLive)) {
-            try {
-              const result = await window.electronApi?.room.connect(roomId);
-              if (!result.success && (result as any).code !== 'already_connected') {
-                console.warn(`connect room failed(${(result as any).code || ''}): ${String((result as any).error || '连接房间失败')}`);
-              }
-            } catch (e) {
-              console.warn(`connect room exception: ${String(e)}`);
-            }
-          }
-        }
-      } catch (e) {
-        console.warn(`Failed to fetch details for new room ${roomId}:`, e);
-      }
-
-      saveRoomsToStorage();
       return newRoom;
-    } catch (err) {
-      console.error('Failed to add room:', err);
-      error.value = err instanceof Error ? err.message : '添加房间失败';
-      // 不中断流程：保留错误提示，但不抛出以避免阻止后续交互
-      return undefined as any;
-    } finally {
-      isLoading.value = false;
-    }
   }
-
-  async function removeRoom(roomId: string) {
-    try {
-      // 使用真实的preload API断开房间连接
-      const result = await window.electronApi?.room.disconnect(roomId);
-      
-      if (!result.success) {
-        // 忽略"房间未连接"错误，因为删除时房间可能本身就是断开的
-        if (!result.error?.includes('房间未连接')) {
-          console.warn(`Failed to disconnect room ${roomId}:`, result.error);
-        }
-        // 即使断开连接失败，也从本地列表中移除
-      }
-      
-      const index = rooms.value.findIndex(room => room.id === roomId);
-      if (index >= 0) {
-        rooms.value.splice(index, 1);
-        saveRoomsToStorage();
-      }
-    } catch (err) {
-      console.error('Failed to remove room:', err);
-      // 即使API调用失败，也从本地列表中移除
-      const index = rooms.value.findIndex(room => room.id === roomId);
-      if (index >= 0) {
-        rooms.value.splice(index, 1);
-        saveRoomsToStorage();
-      }
-    }
-  }
-
-  function clearAllRooms() {
-    rooms.value = [];
+  async function addRoom(input:string,autoConnect=false):Promise<Room|undefined>{
+    const match=/^(?:https?:\/\/live\.acfun\.cn\/live\/)?([1-9]\d*)\/?(?:[?#].*)?$/i.exec(input.trim());
+    if(!match||!Number.isSafeInteger(+match[1])){error.value='房间 ID 或链接无效';return}
+    const id=match[1],existing=getRoomById(id);
+    if(existing)return existing;
+    const initial=newRoomRecord(id);
+    initial.autoConnect=autoConnect===true;
+    rooms.value.push(initial);
+    const added=getRoomById(id)!;
     saveRoomsToStorage();
+    try{
+      await refreshOne(added,false);
+      if(getRoomById(id)!==added)return;
+    }catch{error.value='房间已保存，暂时无法刷新信息'}
+    if(getRoomById(id)!==added)return;
+    saveRoomsToStorage();
+    return added;
   }
 
-  function saveRoomsToStorage() {
-    try {
-      localStorage.setItem('monitoredRooms', JSON.stringify(rooms.value));
-    } catch (err) {
-      console.error('Failed to save rooms to storage:', err);
+  async function removeOne(roomId:string,save=true){
+    const room=getRoomById(roomId);
+    if(!room)return;
+    bump(roomId);
+    try{
+      const res=await window.electronApi?.room.disconnect(roomId);
+      if(res&&!res.success&&(res as any).code!=='not_found'&&!res.error?.includes('房间未连接'))throw Error(res.error||'断开采集失败');
+      if(room!==getRoomById(roomId))return;
+      rooms.value.splice(rooms.value.indexOf(room),1);
+      revisions.delete(roomId);
+      autoSessions.delete(roomId);
+      if(save)saveRoomsToStorage();
+    }catch(e){
+      error.value=e instanceof Error?e.message:'断开采集失败';
+      throw e;
     }
+  }
+
+  async function removeRoom(roomId:string){return removeOne(roomId)}
+  async function clearAllRooms(){
+    const snapshot=rooms.value.slice();
+    let cursor=0,failed=false;
+    const worker=async()=>{
+      while(!disposed&&cursor<snapshot.length){
+        const target=snapshot[cursor++];
+        if(target!==getRoomById(target.id))continue;
+        try{await removeOne(target.id,false)}catch{failed=true}
+      }
+    };
+    await Promise.all(Array.from({length:Math.min(4,snapshot.length)},worker));
+    saveRoomsToStorage();
+    if(failed)error.value='部分房间未能断开，已保留在列表中';
+  }
+
+  let lastSaved:string|undefined,activityTimer:ReturnType<typeof setTimeout>|undefined;
+  function saveRoomsToStorage(){
+    if(activityTimer){clearTimeout(activityTimer);activityTimer=undefined}
+    try{
+      const data=JSON.stringify(rooms.value, (key,value)=>key==='myManagerState'||key==='streamInfo'?undefined:value);
+      if(data===lastSaved)return;
+      localStorage.setItem('monitoredRooms',data);
+      lastSaved=data;
+    }catch{error.value='房间列表保存失败，请检查本地存储空间'}
   }
 
   function readRoomsFromStorage(): Room[] {
@@ -458,15 +356,21 @@ export const useRoomStore = defineStore('room', () => {
       if (!raw) return [];
       const list = JSON.parse(raw);
       if (!Array.isArray(list)) return [];
-      const mapped: Room[] = list.map((r: any) => ({
+      const count=(n:unknown)=>Number.isFinite(Number(n))?Math.max(0,Math.trunc(Number(n))):0;
+      const ids=new Set<string>();
+      const mapped: Room[] = list.filter(r=>{
+        const id=String(r?.id||'');
+        if(!/^[1-9]\d*$/.test(id)||!Number.isSafeInteger(+id)||ids.has(id))return false;
+        ids.add(id);return true;
+      }).map((r: any) => ({
         id: String(r.id || ''),
-        liveId: String(r.liveId || ''),
+        liveId: '',
         liverUID: String(r.liverUID || String(r.id || '')),
         title: typeof r.title === 'string' ? r.title : `直播间 ${r.id || ''}`,
         coverUrl: typeof r.coverUrl === 'string' ? r.coverUrl : '',
-        onlineCount: Number(r.onlineCount || 0),
-        status: mapToRoomStatus(String(r.status || 'disconnected')),
-        likeCount: Number(r.likeCount || 0),
+        onlineCount: count(r.onlineCount),
+        status: 'disconnected',
+        likeCount: count(r.likeCount),
         startTime: Number(r.startTime || Date.now()),
         connectedAt: typeof r.connectedAt === 'number' ? r.connectedAt : null,
         lastEventAt: typeof r.lastEventAt === 'number' ? r.lastEventAt : null,
@@ -481,16 +385,16 @@ export const useRoomStore = defineStore('room', () => {
         name: typeof r.name === 'string' ? r.name : `直播间 ${r.id || ''}`,
         uperName: typeof r.uperName === 'string' ? r.uperName : `主播${r.id || ''}`,
         avatar: typeof r.avatar === 'string' ? r.avatar : '',
-        isLive: Boolean(r.isLive),
-        viewerCount: Number(r.viewerCount || 0),
+        isLive: false,
+        viewerCount: count(r.viewerCount),
         lastUpdate: new Date(typeof r.lastUpdate === 'string' ? r.lastUpdate : (r.lastEventAt || Date.now())),
         url: typeof r.url === 'string' ? r.url : (r.liveId ? `https://live.acfun.cn/live/${r.liveId}` : ''),
-        priority: Number(r.priority || 5),
+        priority: Number.isFinite(Number(r.priority??5))?Number(r.priority??5):5,
         label: typeof r.label === 'string' ? r.label : '',
-        autoConnect: Boolean(r.autoConnect),
-        notifyOnLiveStart: Boolean((r as any).notifyOnLiveStart),
-        streamInfo: (r as any).streamInfo ?? undefined,
-        myManagerState: typeof r.myManagerState === 'number' ? Number(r.myManagerState) : undefined
+        autoConnect: r.autoConnect===true,
+        notifyOnLiveStart: r.notifyOnLiveStart===true,
+        streamInfo: undefined,
+        myManagerState: undefined
       })) as Room[];
       // 归一化：主播相关ID一致，清除错误的liveId
       const normalized = mapped.map(x => {
@@ -499,11 +403,12 @@ export const useRoomStore = defineStore('room', () => {
         if (String(x.streamer.userId || '') !== id) x.streamer.userId = id;
         if (!x.liveId || String(x.liveId) === id) {
           x.liveId = '';
-          x.url = '';
+
         }
+        x.url='https://live.acfun.cn/live/'+id;
         return x;
       });
-      try { localStorage.setItem('monitoredRooms', JSON.stringify(normalized)); } catch {}
+
       return normalized;
     } catch (e) {
       console.warn('Failed to read rooms from storage:', e);
@@ -520,7 +425,7 @@ export const useRoomStore = defineStore('room', () => {
       const st = await window.electronApi?.room.status(roomId);
       let connected = false;
       if (st && 'status' in st && typeof (st as any).status === 'string') {
-        connected = String((st as any).status).toLowerCase() === 'connected';
+        connected = !(st as any).stale && ['connected','open'].includes(String((st as any).status).toLowerCase());
       }
       if (connected) {
         const result = await window.electronApi?.room.setPriority(roomId, priority);
@@ -562,9 +467,13 @@ export const useRoomStore = defineStore('room', () => {
     const liveKey = typeof settings.liveId === 'string' ? settings.liveId : undefined;
     const index = rooms.value.findIndex(room => room.id === roomId);
     if (index >= 0) {
-      const next = { ...rooms.value[index], ...settings } as Room;
-      if (liveKey) next.liveId = liveKey;
-      rooms.value[index] = next;
+      if((liveKey!==undefined&&rooms.value[index].liveId!==liveKey)||(
+        typeof settings.isLive==='boolean'&&rooms.value[index].isLive!==settings.isLive))bump(roomId);
+      if(settings.autoConnect!==undefined&&settings.autoConnect!==rooms.value[index].autoConnect){
+        autoSessions.delete(roomId);
+        bump(roomId);
+      }
+      Object.assign(rooms.value[index],settings,{id:roomId});
       saveRoomsToStorage();
     }
   }
@@ -572,9 +481,8 @@ export const useRoomStore = defineStore('room', () => {
   function setMyManagerState(roomId: string, state: number) {
     const index = rooms.value.findIndex(room => room.id === roomId);
     if (index >= 0) {
-      const next = { ...rooms.value[index], myManagerState: Number(state) } as Room;
-      rooms.value[index] = next;
-      saveRoomsToStorage();
+      if(!Number.isFinite(state)||rooms.value[index].myManagerState===state)return;
+      rooms.value[index].myManagerState=state;
     }
   }
 
@@ -585,6 +493,7 @@ export const useRoomStore = defineStore('room', () => {
       case 'open':
         return 'connected';
       case 'connecting':
+      case 'reconnecting':
       case 'connecting...':
         return 'connecting';
       case 'disconnected':
@@ -601,7 +510,9 @@ export const useRoomStore = defineStore('room', () => {
   function updateRoomStatus(roomId: string, status: string) {
     const room = rooms.value.find(r => r.id === roomId);
     if (room) {
+      bump(roomId);
       room.status = mapToRoomStatus(status);
+      if(room.status==='disconnected'||room.status==='connected')holdSession(room);
       saveRoomsToStorage();
     }
   }
@@ -610,13 +521,11 @@ export const useRoomStore = defineStore('room', () => {
   function touchRoomActivity(roomId: string, ts?: number) {
     const index = rooms.value.findIndex(r => r.id === roomId);
     if (index < 0) return;
-    const t = typeof ts === 'number' ? ts : Date.now();
-    rooms.value[index] = {
-      ...rooms.value[index],
-      lastEventAt: t,
-      lastUpdate: new Date(t)
-    };
-    saveRoomsToStorage();
+    const t=typeof ts==='number'&&Number.isFinite(ts)?ts:Date.now();
+    const item=rooms.value[index];
+    if(disposed||!Number.isFinite(new Date(t).getTime())||(item.lastEventAt&&t<=item.lastEventAt))return;
+    item.lastEventAt=t;item.lastUpdate=new Date(t);
+    if(!activityTimer)activityTimer=setTimeout(saveRoomsToStorage,3000);
   }
 
     // 自动刷新功能
@@ -627,7 +536,7 @@ export const useRoomStore = defineStore('room', () => {
       clearInterval(refreshTimer);
     }
     
-    if (autoRefresh.value && refreshInterval.value > 0) {
+    if (!disposed && autoRefresh.value && refreshInterval.value > 0) {
       refreshTimer = setInterval(() => {
         refreshRoomStatus();
       }, refreshInterval.value);
@@ -644,7 +553,7 @@ export const useRoomStore = defineStore('room', () => {
   function setAutoRefresh(enabled: boolean, interval?: number) {
     autoRefresh.value = enabled;
     if (interval !== undefined) {
-      refreshInterval.value = interval;
+      refreshInterval.value = Number.isFinite(interval)?Math.min(86400000,Math.max(1000,Math.trunc(interval))):30000;
     }
     
     if (enabled) {
@@ -655,12 +564,8 @@ export const useRoomStore = defineStore('room', () => {
   }
 
   // 初始化
-  loadRooms().then(() => {
-    if (autoRefresh.value) {
-      startAutoRefresh();
-    }
-      try {
-        (window as any).electronApi?.on('room.status', async (msg: RoomStatusEventPayload) => {
+  const statusListener=async (msg: RoomStatusEventPayload) => {
+          if(disposed)return;
           try {
             const rid = String((msg && (msg.roomId || msg.room_id)) || '');
             const st = String((msg && msg.status) || '');
@@ -668,39 +573,34 @@ export const useRoomStore = defineStore('room', () => {
             const si = (msg as any)?.streamInfo || null;
             const isManager = (msg as any)?.isManager;
             if (!rid || !st) return;
-            if (liveKey) { try { updateRoomSettings(rid, { liveId: liveKey }); } catch {} }
-            if (si) { try { updateRoomSettings(rid, { streamInfo: si }); } catch {} }
-            if (typeof isManager === 'number' && Number.isFinite(Number(isManager))) {
-              try { updateRoomSettings(rid, { myManagerState: Number(isManager) as any }); } catch {}
+            const r=getRoomById(rid);
+            if(!r)return;
+            bump(rid);
+            const token=revisions.get(rid);
+            r.status=mapToRoomStatus(st);
+            if(liveKey)r.liveId=liveKey;
+            if(si)r.streamInfo=si;
+            if(typeof isManager==='number'&&Number.isFinite(isManager))r.myManagerState=isManager;
+            if(r.status==='connected'){r.isLive=true;holdSession(r)}
+            // Disconnecting a collector does not mean the broadcaster has stopped.
+            r.lastUpdate=new Date();
+            saveRoomsToStorage();
+            if(r.status==='connected'&&!liveKey){
+              const d=await window.electronApi?.room.details(rid);
+              if(disposed||token!==revisions.get(rid)||r!==getRoomById(rid))return;
+              if(d?.success&&d.data?.liveId&&!(d.data as any).stale)updateRoomSettings(rid,{liveId:String(d.data.liveId)});
             }
-            if (st === 'connected' && !liveKey) {
-              try {
-                const d = await (window as any).electronApi?.room?.details?.(rid);
-                if (d && d.success && d.data && typeof d.data.liveId === 'string' && d.data.liveId) {
-                  try { updateRoomSettings(rid, { liveId: String(d.data.liveId) }); } catch {}
-                }
-              } catch {}
-            }
-            updateRoomStatus(rid, st);
-          if (st === 'connected') {
-            const r = rooms.value.find(x => x.id === rid);
-            if (r) {
-              r.isLive = true;
-              r.lastUpdate = new Date();
-              saveRoomsToStorage();
-            }
-          } else if (st === 'disconnected' || st === 'closed') {
-            const r = rooms.value.find(x => x.id === rid);
-            if (r) {
-              r.isLive = false;
-              r.lastUpdate = new Date();
-              saveRoomsToStorage();
-            }
-          }
-        } catch {}
-      });
-    } catch {}
+          } catch {}
+  };
+  const ipc=(window as any).electronApi;
+  ipc?.on?.('room.status',statusListener);
+  onScopeDispose(()=>{
+    disposed=true;
+    stopAutoRefresh();
+    if(activityTimer)saveRoomsToStorage();
+    ipc?.off?.('room.status',statusListener);
   });
+  void loadRooms().then(()=>{hasStartupNotified=true;if(autoRefresh.value&&!disposed)startAutoRefresh()});
 
   return {
     // 状态
@@ -721,6 +621,7 @@ export const useRoomStore = defineStore('room', () => {
     refreshRoomStatus,
     refreshRooms: refreshRoomStatus, // 别名
     addRoom,
+    collectStartedRoom,
     removeRoom,
     clearAllRooms,
     getRoomById,

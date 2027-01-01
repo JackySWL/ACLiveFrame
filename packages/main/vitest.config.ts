@@ -20,8 +20,8 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      '@': resolve(__dirname, 'src'),
-      '@test': resolve(__dirname, '../../test')
+      '@': resolve(process.cwd(), 'src'),
+      '@test': resolve(process.cwd(), '../../test')
     }
   }
 });

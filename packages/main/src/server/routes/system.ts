@@ -1,3 +1,4 @@
+import {openBrowser} from '../../security/policy';
 import type { ApiContext } from "./context";
 import type express from "express";
 import { Notification, dialog, shell, app as electronApp, BrowserWindow } from "electron";
@@ -233,7 +234,7 @@ export function registerSystem({ app, getPluginWindowManager, getWindowManager, 
     try {
       const { url } = req.body;
       if (!url) return res.status(400).json({ success: false, error: "URL_REQUIRED" });
-      await shell.openExternal(url);
+      await openBrowser(url);
       res.json({ success: true });
     } catch (error: any) {
       res.status(500).json({ success: false, error: error?.message || "OPEN_EXTERNAL_FAILED" });
@@ -244,6 +245,7 @@ export function registerSystem({ app, getPluginWindowManager, getWindowManager, 
     try {
       const { path: itemPath } = req.body;
       if (!itemPath) return res.status(400).json({ success: false, error: "PATH_REQUIRED" });
+      if(typeof itemPath!=='string'||!path.isAbsolute(itemPath)||/^[/\\]{2}/.test(itemPath))return res.status(400).json({success:false,error:'LOCAL_PATH_REQUIRED'})
       const fullPath = path.resolve(itemPath);
       shell.showItemInFolder(fullPath);
       res.json({ success: true });
@@ -256,7 +258,9 @@ export function registerSystem({ app, getPluginWindowManager, getWindowManager, 
     try {
       const { path: itemPath } = req.body;
       if (!itemPath) return res.status(400).json({ success: false, error: "PATH_REQUIRED" });
+      if(typeof itemPath!=='string'||!path.isAbsolute(itemPath)||/^[/\\]{2}/.test(itemPath))return res.status(400).json({success:false,error:'LOCAL_PATH_REQUIRED'})
       const fullPath = path.resolve(itemPath);
+      if(!require('node:fs').lstatSync(fullPath).isDirectory())return res.status(403).json({success:false,error:'FOLDER_ONLY'})
       const error = await shell.openPath(fullPath);
       if (error) throw new Error(error);
       res.json({ success: true });
@@ -265,59 +269,6 @@ export function registerSystem({ app, getPluginWindowManager, getWindowManager, 
     }
   });
 
-  app.post("/api/system/exec", async (req: express.Request, res: express.Response) => {
-    try {
-      const pluginId = String(req.get("X-Plugin-ID") || "").trim();
-      if (!pluginId) return res.status(400).json({ success: false, error: "INVALID_PLUGIN" });
-      try {
-        let allowed = true;
-        // const cfg = new ConfigManager();
-        // allowed = allowed || !!cfg.get(`plugins.${pluginId}.permissions.exec`, false);
-        // if (process.env.NODE_ENV === "development") allowed = true;
-        // try {
-        //   const pm = getPluginManager?.();
-        //   const plugin = pm?.getPlugin(pluginId);
-        //   const manifestAllowed = !!(plugin && (plugin.manifest as any)?.permissions && (plugin.manifest as any).permissions.exec === true);
-        //   allowed = allowed || manifestAllowed;
-        // } catch { }
-        // if (!allowed) return res.status(403).json({ success: false, error: "EXEC_NOT_AUTHORIZED" });
-      } catch { }
-      const { command, args, opts } = (req.body || {}) as { command?: string; args?: string[]; opts?: any };
-      const cmd = String(command || "").trim();
-      if (!cmd) return res.status(400).json({ success: false, error: "INVALID_COMMAND" });
-      const spawnArgs = Array.isArray(args) ? args.map((x) => String(x)) : [];
-      const cp = require("child_process");
-
-      const child = cp.spawn(cmd, spawnArgs, (opts || {}));
-
-      if (opts?.detached) {
-        // 后台执行模式：立即返回进程信息，不等待完成
-        child.unref(); // 允许父进程独立退出
-        return res.json({
-          success: true,
-          background: true,
-          pid: child.pid,
-          message: "Process started in background"
-        });
-      }
-
-      // 前台执行模式：等待进程完成
-      let stdout = "";
-      let stderr = "";
-      child.stdout?.on("data", (d: any) => { try { stdout += d.toString(); } catch { } });
-      child.stderr?.on("data", (d: any) => { try { stderr += d.toString(); } catch { } });
-      const timeoutMs = Math.max(0, Number(opts?.timeoutMs || 30000));
-      const timer = timeoutMs > 0 ? setTimeout(() => { try { child.kill("SIGKILL"); } catch { } }, timeoutMs) : null;
-      child.on("close", (code: number) => {
-        try { if (timer) clearTimeout(timer as any); } catch { }
-        return res.json({ success: true, code, stdout, stderr });
-      });
-      child.on("error", (err: any) => {
-        try { if (timer) clearTimeout(timer as any); } catch { }
-        return res.status(500).json({ success: false, error: err?.message || "EXEC_ERROR" });
-      });
-    } catch (err: any) {
-      return res.status(500).json({ success: false, error: err?.message || "INTERNAL_ERROR" });
-    }
-  });
+  // No command execution via the HTTP API, including for plugins.
+  app.post('/api/system/exec', (_req,res)=>{res.status(403).json({success:false,error:'COMMANDS_DISABLED'})});
 }

@@ -1,7 +1,6 @@
 import express from "express";
 import { app as electronApp } from "electron";
 import { ConfigManager } from "../../config/ConfigManager";
-import type { DataManagerType } from "../types"; // optional, best-effort
 
 export function createConfigRouter(deps: { dataManager: any }) {
   const router = express.Router();

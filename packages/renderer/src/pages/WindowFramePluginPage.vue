@@ -9,7 +9,7 @@
       </div>
     </div>
     <div class="content">
-      <WujieVue v-if="isWujie" :key="uiKey" :name="wujieName" :url="wujieUrl" :props="wujieProps" @reload="eventHandler"
+      <WujieVue v-if="isWujie && wujieName && wujieUrl" :key="uiKey" :name="wujieName" :url="wujieUrl" :props="wujieProps" @reload="eventHandler"
         :plugins="wujiePlugins" :sync="false" :alive="false" :width="'100%'" :height="'100%'" :sanndbox="false" @loadError="onLoadError" />
       <div v-else class="empty">
         未配置窗口页面（manifest.window 缺失）。

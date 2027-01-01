@@ -11,7 +11,12 @@ export function registerRendererStore({ app, dataManager }: ApiContext): void {
         return res.status(400).json({ success: false, error: "INVALID_EVENT" });
       }
       const channel = "renderer:readonly-store";
-      const record = dataManager.publish(channel, { event: evt, payload }, { ttlMs: 10 * 60 * 1000, persist: true, meta: { kind: "readonly-store" } });
+      if(!payload||typeof payload!=='object'||Array.isArray(payload))return res.status(400).json({success:false,error:'INVALID_PAYLOAD'});
+      delete payload.plugin;
+      if(payload.stream){
+        payload.stream={configured:payload.stream.configured===true,expiresAt:Number(payload.stream.expiresAt)||null};
+      }
+      const record = dataManager.publish(channel, { event: evt, payload }, { ttlMs: 10 * 60 * 1000, persist: false, meta: { kind: "readonly-store" } });
       return res.json({ success: true, id: record.id });
     } catch (error: any) {
       return res.status(500).json({ success: false, error: error?.message || "ENQUEUE_FAILED" });
@@ -76,10 +81,20 @@ export function registerRendererStore({ app, dataManager }: ApiContext): void {
     const isWildcard = keys.includes("*");
     const allow = new Set<string>(keys);
     const channel = "renderer:readonly-store";
+    let closed=false, blocked=0;
+    const write=(text:string)=>{
+      if(closed||res.destroyed||res.writableEnded)return;
+      if(res.writableNeedDrain){
+        // Disconnect a stalled reader so a reconnect can receive a fresh snapshot.
+        if(++blocked>=24||res.writableLength>1048576)res.destroy();
+        return;
+      }
+      blocked=0;
+      res.write(text);
+    };
     const sendRecord = (rec: any) => {
       try {
-        if (rec && typeof rec.id === "string") res.write(`id: ${rec.id}\n`);
-        const kind = (rec?.meta && rec.meta.kind) || "readonly-store";
+        const id=typeof rec?.id==='string'?'id: '+rec.id+'\n':'';
         const payload = (rec && rec.payload) || rec;
         const evt = String((payload && payload.event) || "readonly-store-update");
         const dataObj = payload && payload.payload ? { ...(payload.payload || {}) } : {};
@@ -91,8 +106,7 @@ export function registerRendererStore({ app, dataManager }: ApiContext): void {
           filtered[k] = (dataObj as any)[k];
         }
         if (Object.keys(filtered).length === 0) return;
-        res.write(`event: ${evt}\n`);
-        res.write(`data: ${JSON.stringify(filtered)}\n\n`);
+        write(id+'event: '+evt+'\ndata: '+JSON.stringify(filtered)+'\n\n');
       } catch (e) { console.warn("[ApiServer] SSE(renderer store) send failed:", e); }
     };
     try {
@@ -111,12 +125,24 @@ export function registerRendererStore({ app, dataManager }: ApiContext): void {
         }
       }
       if ("plugin" in snapshot) delete (snapshot as any).plugin;
-      if (Object.keys(snapshot).length > 0) { res.write("event: readonly-store-init\n"); res.write(`data: ${JSON.stringify(snapshot)}\n\n`); }
+      if(Object.keys(snapshot).length)write('event: readonly-store-init\ndata: '+JSON.stringify(snapshot)+'\n\n');
     } catch {}
     const unsubscribe = dataManager.subscribe(channel, sendRecord as any, undefined);
-    const heartbeat = setInterval(() => { try { res.write("event: heartbeat\n"); res.write(`data: {"ts": ${Date.now()}}\n\n`); } catch {} }, SSE_HEARTBEAT_MS);
-    const cleanup = () => { try { unsubscribe(); } catch {} try { clearInterval(heartbeat); } catch {} try { res.end(); } catch {} };
-    req.on("close", cleanup);
+    const heartbeat=setInterval(()=>{
+      try{write('event: heartbeat\ndata: '+JSON.stringify({ts:Date.now()})+'\n\n')}catch{cleanup()}
+    },SSE_HEARTBEAT_MS);
+    heartbeat.unref?.();
+    const cleanup=()=>{
+      if(closed)return;
+      closed=true;
+      clearInterval(heartbeat);
+      try{unsubscribe()}catch{}
+      if(!res.destroyed&&!res.writableEnded)res.end();
+    };
+    req.once('close',cleanup);
+    res.once('close',cleanup);
+    res.once('error',cleanup);
+    if(req.destroyed||res.destroyed||res.writableEnded)cleanup();
   });
 }
 

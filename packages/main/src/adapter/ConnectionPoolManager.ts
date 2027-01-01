@@ -144,6 +144,8 @@ export class AcfunApiConnectionPool extends EventEmitter {
   private healthCheckTimer: NodeJS.Timeout | null = null;
   /** 清理定时器 */
   private cleanupTimer: NodeJS.Timeout | null = null;
+  private metricsTimer?:NodeJS.Timeout;
+  private checking=false;
   /** 熔断器是否开启 */
   private circuitBreakerOpen: boolean = false;
   /** 熔断器开启时间 */
@@ -204,14 +206,18 @@ export class AcfunApiConnectionPool extends EventEmitter {
     // 启用健康检查定时器
     if (this.config.enableHealthCheck) {
       this.healthCheckTimer = setInterval(() => {
-        this.performHealthCheck();
-      }, this.config.healthCheckInterval);
+        if(this.checking||!this.connections.size)return;
+        this.checking=true;
+        void this.performHealthCheck().finally(()=>{this.checking=false});
+      }, Math.max(1000,this.config.healthCheckInterval||30000));
+      this.healthCheckTimer.unref?.();
     }
 
     // 启用清理定时器，定期清理空闲连接
     this.cleanupTimer = setInterval(() => {
       this.cleanupIdleConnections();
-    }, this.config.idleTimeout / 2);
+    }, Math.max(1000,this.config.idleTimeout/2||30000));
+    this.cleanupTimer.unref?.();
   }
 
   /**
@@ -241,19 +247,9 @@ export class AcfunApiConnectionPool extends EventEmitter {
     const startTime = Date.now();
     
     try {
-      // 检查连接池限制
-      if (this.connections.size >= this.config.maxConnections) {
-        throw new Error('Connection pool is full');
-      }
-
-      const typeConnections = this.connectionsByType.get(type) || new Set();
-      if (typeConnections.size >= this.config.maxConnectionsPerType) {
-        throw new Error(`Too many connections of type: ${type}`);
-      }
-
-      // 尝试复用现有连接
       const existingConnection = this.findReusableConnection(type, options.roomId);
       if (existingConnection) {
+        existingConnection.api = TokenManager.getInstance().getApiInstance();
         existingConnection.lastUsed = Date.now();
         existingConnection.isActive = true;
         this.updateStats(startTime);
@@ -261,11 +257,31 @@ export class AcfunApiConnectionPool extends EventEmitter {
       }
 
       // 创建新连接
+      const typeLimit=this.config.maxConnectionsPerType;
+      if(this.connections.size>=this.config.maxConnections || (this.connectionsByType.get(type)?.size||0)>=typeLimit){
+        this.cleanupIdleConnections();
+        const perType=(this.connectionsByType.get(type)?.size||0)>=typeLimit;
+        if(perType||this.connections.size>=this.config.maxConnections){
+          let oldest:PooledConnection|undefined;
+          for(const candidate of this.connections.values()){
+            if(candidate.isActive || (perType&&candidate.type!==type))continue;
+            if(!oldest||candidate.lastUsed<oldest.lastUsed)oldest=candidate;
+          }
+          if(oldest)this.destroy(oldest.id);
+        }
+      }
+      if(this.connections.size>=this.config.maxConnections || (this.connectionsByType.get(type)?.size||0)>=typeLimit){
+        const full=Error('Connection pool is full');
+        full.name='PoolCapacityError';
+        throw full;
+      }
       const connection = await this.createConnection(type, options.roomId);
       this.updateStats(startTime);
       return connection;
     } catch (error) {
-      this.handleConnectionError(error);
+      if(error instanceof Error&&error.name==='PoolCapacityError'){
+        this.stats.failedRequests++;this.stats.totalRequests++;
+      }else this.handleConnectionError(error);
       throw error;
     }
   }
@@ -307,6 +323,7 @@ export class AcfunApiConnectionPool extends EventEmitter {
    */
   private handleConnectionError(error: any): void {
     this.stats.failedRequests++;
+    this.stats.totalRequests++;
     this.consecutiveFailures++;
 
     // 检查是否需要开启熔断器
@@ -372,6 +389,7 @@ export class AcfunApiConnectionPool extends EventEmitter {
       return false;
     }
 
+    if(!connection.isActive)return false;
     connection.isActive = false;
     connection.lastUsed = Date.now();
     
@@ -395,15 +413,8 @@ export class AcfunApiConnectionPool extends EventEmitter {
     }
 
     // 销毁 API 实例
-    if (connection.api && typeof connection.api.destroy === 'function') {
-      try {
-        connection.api.destroy();
-      } catch (error) {
-        console.warn(`[ConnectionPool] Error destroying API instance:`, error);
-      }
-    }
-
-    // 从连接池中移除
+    // TokenManager owns the shared API. Destroying it here also breaks other rooms.
+    if(!typeConnections?.size)this.connectionsByType.delete(connection.type);
     this.connections.delete(connectionId);
     
     this.emit('connection-destroyed', connection);
@@ -421,7 +432,7 @@ export class AcfunApiConnectionPool extends EventEmitter {
 
     for (const connectionId of typeConnections) {
       const connection = this.connections.get(connectionId);
-      if (!connection || connection.isActive) {
+      if (!connection || connection.isActive || !connection.isHealthy) {
         continue;
       }
 
@@ -494,7 +505,9 @@ export class AcfunApiConnectionPool extends EventEmitter {
     const healthCheckPromises = connections.map(async (connection) => {
       try {
         // 执行健康检查
+        if(connection.isActive)return;
         const isHealthy = await this.checkConnectionHealth(connection);
+        if(this.connections.get(connection.id)!==connection||connection.isActive)return;
         connection.isHealthy = isHealthy;
         connection.healthCheckCount++;
         
@@ -536,22 +549,8 @@ export class AcfunApiConnectionPool extends EventEmitter {
    */
   private async checkConnectionHealth(connection: PooledConnection): Promise<boolean> {
     try {
-      // 简单的健康检查：尝试获取用户信息
-      const startTime = Date.now();
-      await Promise.race([
-        connection.api.user.getUserInfo('123456'), // 使用一个测试用户ID
-        new Promise((_, reject) => 
-          setTimeout(() => reject(new Error('Health check timeout')), 5000)
-        )
-      ]);
-      
-      const responseTime = Date.now() - startTime;
-      
-      // 如果响应时间过长，认为连接不健康
-      if (responseTime > 10000) {
-        return false;
-      }
-      
+      // Inspect local pool state only. An idle health check should not query an unrelated user.
+      if(!connection.api)return false;
       // 检查连接年龄
       const age = Date.now() - connection.createdAt;
       const maxAge = this.config.idleTimeout * 3;
@@ -744,10 +743,11 @@ export class AcfunApiConnectionPool extends EventEmitter {
    * 启动性能监控
    */
   startPerformanceMonitoring(callback: (metrics: any) => void, interval: number = 30000): void {
-    setInterval(() => {
-      const metrics = this.getPerformanceMetrics();
-      callback(metrics);
-    }, interval);
+    clearInterval(this.metricsTimer);
+    this.metricsTimer=setInterval(()=>{
+      try{callback(this.getPerformanceMetrics())}catch(err){console.warn('性能监控回调失败',err)}
+    },Math.max(1000,interval||30000));
+    this.metricsTimer.unref?.();
   }
 
   /**
@@ -764,8 +764,8 @@ export class AcfunApiConnectionPool extends EventEmitter {
   /**
    * 清理所有连接
    */
-  cleanup(): void {
-    // 清理定时器
+  private stopTimers(){
+    clearInterval(this.metricsTimer);this.metricsTimer=undefined;
     if (this.healthCheckTimer) {
       clearInterval(this.healthCheckTimer);
       this.healthCheckTimer = null;
@@ -776,6 +776,10 @@ export class AcfunApiConnectionPool extends EventEmitter {
       this.cleanupTimer = null;
     }
 
+  }
+
+  cleanup():void{
+    this.stopTimers();
     // 销毁所有连接
     const connectionIds = Array.from(this.connections.keys());
     for (const connectionId of connectionIds) {
@@ -796,7 +800,8 @@ export class AcfunApiConnectionPool extends EventEmitter {
     this.config = { ...this.config, ...newConfig };
     
     // 重新初始化定时器
-    this.cleanup();
+    clearInterval(this.healthCheckTimer||undefined);this.healthCheckTimer=null;
+    clearInterval(this.cleanupTimer||undefined);this.cleanupTimer=null;
     this.initializeTimers();
   }
 }

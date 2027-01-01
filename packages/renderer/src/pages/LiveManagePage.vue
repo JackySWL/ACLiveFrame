@@ -6,6 +6,7 @@
         <h2>{{ isMyRoom ? '我的直播间' : (hostName ? hostName + '的直播间' : '直播间') }}</h2>
         <t-tag :theme="liveStatus === 'live' ? 'success' : 'danger'" size="small">{{ getStatusText(liveStatus) }}</t-tag>
       </div>
+      <t-space><t-button variant="outline" size="small" @click="$router.push('/live/danmu?tab=peach&section=goal')">投桃目标</t-button><t-button variant="outline" size="small" @click="$router.push('/plugins/management?tab=vote')">互动投票</t-button></t-space>
     </div>
   <div class="content-layout">
       <!-- 左侧控制栏 -->
@@ -181,11 +182,11 @@
       </div>
 
       <!-- 中部：聊天消息流 -->
-      <div class="chat-stream" ref="chatContainer">
+      <div class="chat-stream" ref="chatContainer" @scroll.passive="updateScrollState" @mouseenter="cancelAutoScroll" @mouseleave="scheduleAutoScroll">
         <div v-if="messages.length === 0" class="chat-empty">当前还没有人发送弹幕</div>
-        <template v-for="msg in messages">
-          <t-divider v-if="['enter','like','follow'].includes(msg.type)" :key="msg.id" style="margin: 0px 0px;">{{ msg.nickname }} {{ msg.content }}</t-divider>
-          <div v-else :key="msg.id" class="chat-message" :class="{ 'is-host': msg.isHost }">
+        <template v-for="msg in messages" :key="msg.id">
+          <t-divider v-if="['enter','like','follow'].includes(msg.type)" style="margin: 0px 0px;">{{ msg.nickname }} {{ msg.content }}</t-divider>
+          <div v-else class="chat-message" :class="{ 'is-host': msg.isHost }">
             <div class="message-avatar" v-if="!msg.isHost" @click.stop="openUserMenu(msg, $event)">
               <img :src="msg.avatar" :alt="msg.nickname" :draggable="false" @dragstart.prevent @error="onAvatarError" />
             </div>
@@ -236,7 +237,7 @@
           @keydown="onInputKeydown"
         >
           <template #suffix>
-            <t-button shape="circle" theme="primary" variant="text" @click="sendMessage">
+            <t-button shape="circle" theme="primary" variant="text" :loading="sending" @click="sendMessage">
               <template #icon><send-icon /></template>
             </t-button>
           </template>
@@ -286,6 +287,7 @@ import {
     ChevronDownIcon,
     ChevronUpIcon
   } from 'tdesign-icons-vue-next';
+import {obsStarted,act as studioAction,ask as studioAsk,obsPassword} from '../stores/studio'
 import { useLiveStore } from '../stores/live';
 import { useAccountStore } from '../stores/account';
 import { useRoomStore } from '../stores/room';
@@ -314,7 +316,7 @@ const editFormRules = {
   title: [ { required: true, message: '请输入直播标题', type: 'error' } ]
 };
 
-const CREATE_DRAFT_KEY = 'LIVE_CREATE_BASIC_FORM_V1';
+const CREATE_DRAFT_KEY = 'LIVE_CREATE_BASIC_FORM_V2:'+String(accountStore.userInfo?.userID||'guest');
 function syncCreateDraft(title: string, cover?: string) {
   try {
     const raw = localStorage.getItem(CREATE_DRAFT_KEY);
@@ -340,9 +342,10 @@ const isMyRoom = computed(() => {
     const owner = String(r?.streamer?.userId || r?.liverUID || '');
     if (owner) return owner === uid;
   }
+  if(rid===uid)return true;
   const rrid = routeRoomId.value;
   if (String(rrid || '') === uid) return true;
-  if (String(liveStore.liveId || '') === String(rrid || '')) return true;
+  if (rrid && String(liveStore.liveId || '') === rrid) return true;
   return false;
 });
 const liveInfo = computed(() => liveStore.liveInfo);
@@ -351,7 +354,8 @@ const currentRoomId = computed(() => {
   if (rid) {
     const rooms = roomStore.rooms;
     const r = rooms.find(x => String(x.id) === rid || String(x.liverUID) === rid || String(x.streamer?.userId || '') === rid);
-    return String(r?.id || rid || '');
+    return String(r?.id||rooms.find(x=>x.liveId===rid)?.id||
+      (String(liveStore.liveId||'')===rid?accountStore.userInfo?.userID:undefined)||rid);
   }
   const rooms = roomStore.rooms;
   const liveKey = String(liveStore.liveId || '');
@@ -360,51 +364,53 @@ const currentRoomId = computed(() => {
     const uid = String(accountStore.userInfo?.userID || '');
     r = uid ? rooms.find(x => String(x.liverUID) === uid || String(x.streamer?.userId || '') === uid) : undefined;
   }
-  return String(r?.id || '');
+  return String(r?.id||(liveKey?accountStore.userInfo?.userID:'')||'');
 });
 const liveStatus = computed(() => {
   const rid = currentRoomId.value;
   if (rid) {
     const r = roomStore.getRoomById(rid);
-    if (r) return r.isLive ? 'live' : 'offline';
+    if (r) return r.isLive||(isMyRoom.value&&liveStore.isLive) ? 'live' : 'offline';
   }
-  return liveStore.isLive ? 'live' : 'offline';
+  return isMyRoom.value && liveStore.isLive ? 'live' : 'offline';
 });
 const stats = computed(() => liveStore.getRoomStats(currentRoomId.value || ''));
 const giftLeaderboard = computed(() => liveStore.getRoomGiftLeaderboard(currentRoomId.value || ''));
-const hostAvatar = computed(() => accountStore.userInfo?.avatar || 'https://cdn.ui-avatars.com/api/?name=Host');
-const audienceList = computed(() => liveStore.getRoomAudience(currentRoomId.value || ''));
-const messages = computed(() => liveStore.getRoomMessages(currentRoomId.value || '').map((msg: any) => ({
-  ...msg,
-  isHost: String(msg?.userId || '') === String(accountStore.userInfo?.userID || ''),
-  isManager: audienceList.value.some(u => Number(u.userID) === Number(msg?.userId || 0) && u.isManager)
-})));
+const hostAvatar = computed(() => displayRoom.value?.streamer.avatar || (isMyRoom.value?accountStore.userInfo?.avatar:'') || 'default-avatar.svg');
+const managerIds=computed(()=>new Set(liveStore.getRoomAudience(currentRoomId.value).filter(u=>u.isManager&&u.userID>0).map(u=>u.userID)));
+const messages = computed(() => {
+  const host=currentRoomId.value, managers=managerIds.value;
+  return liveStore.getRoomMessages(host).map((msg:any)=>({
+    ...msg,
+    isHost:!!host&&String(msg.userId||'')===host,
+    isManager:managers.has(Number(msg.userId))
+  }));
+});
 const leaderboardExpanded = ref(false);
 
 /* streams moved below displayRoom to avoid TDZ */
 
-const displayRoom = computed(() => {
-  const rid = routeRoomId.value;
-  const rooms = roomStore.rooms;
-  if (rid) {
-    let r = rooms.find(x => String(x.id) === rid);
-    if (!r) {
-      r = rooms.find(x => String(x.liverUID) === rid || String(x.streamer?.userId || '') === rid);
-    }
-    return r;
+const displayRoom = computed(() => roomStore.getRoomById(currentRoomId.value));
+const hostName = computed(() => String(displayRoom.value?.streamer?.userName||'').trim()||
+  (isMyRoom.value?String(accountStore.userInfo?.nickname||'').trim():''));
+const targetLiveId=computed(()=>{
+  const local=String(liveStore.liveId||'');
+  const remote=String(displayRoom.value?.liveId||'');
+  if(isMyRoom.value){
+    if(remote&&local&&remote!==local)return '';
+    return local||remote;
   }
-  const liveId = String(liveStore.liveId || '');
-  const uid = String(accountStore.userInfo?.userID || '');
-  let r = rooms.find(x => String(x.liveId) === liveId);
-  if (!r && uid) {
-    r = rooms.find(x => String(x.liverUID) === uid || String(x.streamer?.userId || '') === uid);
-  }
-  return r;
+  return displayRoom.value?.isLive?remote:'';
 });
-const hostName = computed(() => String(displayRoom.value?.streamer?.userName || '').trim() || String(accountStore.userInfo?.nickname || '').trim());
+const actionContext=computed(()=>JSON.stringify([accountStore.userInfo?.userID,currentRoomId.value,targetLiveId.value,isMyRoom.value]));
+let disposed=false;
+const fresh=(key:string)=>!disposed&&key===actionContext.value;
+const ownsStream=()=>isMyRoom.value&&!!liveStore.liveId&&targetLiveId.value===String(liveStore.liveId);
+
 const roomTitle = computed(() => {
   const t = String(displayRoom.value?.title || '').trim();
   if (t) return t;
+  if(!isMyRoom.value)return hostName.value||'直播间';
   const lt = String(liveInfo.value.title || '').trim();
   if (lt) return lt;
   const name = String(displayRoom.value?.streamer?.userName || accountStore.userInfo?.nickname || '').trim();
@@ -414,6 +420,7 @@ const roomTitle = computed(() => {
 const roomCover = computed(() => {
   const c = String(displayRoom.value?.coverUrl || '').trim();
   if (c) return c;
+  if(!isMyRoom.value)return '';
   const lc = String(liveInfo.value.cover || '').trim();
   return lc || '';
 });
@@ -458,7 +465,8 @@ const durationTimer = ref<NodeJS.Timeout | null>(null);
 
 const liveDuration = computed(() => {
   if (liveStatus.value !== 'live') return '00:00:00';
-  const originStart = Number(displayRoom.value?.startTime || liveInfo.value.startTime || startTime.value || Date.now());
+  const raw=Number(displayRoom.value?.startTime||(isMyRoom.value&&liveInfo.value.startTime)||startTime.value);
+  const originStart=Number.isFinite(raw)&&raw>0?(raw<1e11?raw*1000:raw):now.value;
   const diff = Math.max(0, now.value - originStart);
   const h = Math.floor(diff / 3600000);
   const m = Math.floor((diff % 3600000) / 60000);
@@ -498,7 +506,11 @@ function formatNumber(num: number) {
   }
   return num.toString();
 }
+let stopping=false;
 async function toggleLive() {
+  if(stopping||!isMyRoom.value)return;
+  const context=actionContext.value;
+  stopping=true;
   try {
     if (liveStatus.value === 'live') {
       const resp: any = await window.electronApi?.popup.confirm(
@@ -507,7 +519,7 @@ async function toggleLive() {
         { confirmBtn: { content: '确认结束', theme: 'danger' }, cancelBtn: { content: '取消' }, contextId: 'live-stop-confirm' }
       );
       const ok = resp?.result === true || resp === true;
-      if (!ok) return;
+      if (!ok||!fresh(context)||!ownsStream()) return;
       const currentLiveId = liveStore.liveId;
       if (!currentLiveId) return;
 
@@ -517,15 +529,24 @@ async function toggleLive() {
         body: JSON.stringify({ liveId: currentLiveId })
       });
       const result = await res.json();
-      if (result && result.success) {
+      if(!fresh(context))return;
+      if(!result?.success){MessagePlugin.error(String(result?.error||'结束直播失败'));return}
+      if (result.success) {
+        const roomId=currentRoomId.value;
         liveStore.handleLiveStop();
+        if(roomId)roomStore.updateRoomSettings(roomId,{isLive:false,liveId:'',streamInfo:undefined});
+        const ended=actionContext.value;
+        summaryData.value={};
+        if(obsStarted.value) studioAsk('直播已结束。需要同时停止 OBS 推流吗？',async()=>{
+          if(await studioAction('obs',{cmd:'stop',password:obsPassword.value},'result'))obsStarted.value=false
+        })
         MessagePlugin.success('直播已结束');
         summaryOverlayVisible.value = true;
         summaryLoading.value = true;
         try {
           const sres = await fetch(new URL('/api/acfun/live/summary', getApiBase()).toString() + `?liveId=${encodeURIComponent(String(currentLiveId))}`);
           const sjson = await sres.json();
-          if (sjson && sjson.success) {
+          if (fresh(ended) && sjson?.success) {
             summaryData.value = sjson.data || {};
           }
         } catch {}
@@ -535,12 +556,15 @@ async function toggleLive() {
        MessagePlugin.info('请前往首页或使用OBS推流开始直播');
     }
   } catch (error) {
-    console.error('操作失败:', error);
-  }
+    if(fresh(context))MessagePlugin.error('结束直播请求失败，请先核对直播状态');
+  } finally {stopping=false}
 }
 
 async function updateRoomInfo(title: string, coverFile?: string) {
-  if (!String(title || '').trim()) return;
+  if(!isMyRoom.value||!title.trim())return false;
+  const context=actionContext.value;
+  if(coverFile===roomCover.value&&coverFile&&!/^data:/i.test(coverFile))coverFile='';
+  if(liveStore.liveId&&!ownsStream())return false;
   try {
     if (coverFile && !/^data:image\/jpeg/i.test(String(coverFile))) {
       MessagePlugin.error('封面仅支持 JPG 格式')
@@ -550,7 +574,7 @@ async function updateRoomInfo(title: string, coverFile?: string) {
     if (!currentLiveId) {
       syncCreateDraft(title, coverFile);
       MessagePlugin.info('未开播，已更新本地信息');
-      return;
+      return true;
     }
     const res = await fetch(new URL('/api/acfun/live/update', getApiBase()).toString(), {
       method: 'PUT',
@@ -562,9 +586,11 @@ async function updateRoomInfo(title: string, coverFile?: string) {
       })
     });
     const result = await res.json();
+    if(!fresh(context))return false;
     if (result && result.success) {
       syncCreateDraft(title, coverFile);
       MessagePlugin.success('房间更新信息已推送，视审核情况等待生效');
+      return true;
     } else {
       MessagePlugin.error(String(result?.error || '更新失败'));
     }
@@ -582,53 +608,53 @@ function openEditDialog() {
   editDialogVisible.value = true;
 }
 
+let editing=false;
 async function confirmEditInfo() {
+  if(editing||!isMyRoom.value)return;
+  editing=true;
+  const context=actionContext.value;
+  try{
+  const valid=await editFormRef.value?.validate();
+  if(valid!==true||!fresh(context))return;
+  const {title,cover}=editForm.value;
   const resp: any = await window.electronApi?.popup.confirm(
     '确认修改信息？',
     '将当前标题和封面应用到房间信息，是否确认？',
     { confirmBtn: { content: '确认', theme: 'primary' }, cancelBtn: { content: '取消' }, contextId: 'live-edit-confirm' }
   );
-  const valid = await editFormRef.value?.validate();
-  if (!valid) return;
-  const ok = resp?.result === true || resp === true;
-  if (!ok) return;
-  await updateRoomInfo(editForm.value.title, editForm.value.cover);
-  editDialogVisible.value = false;
+  if(!fresh(context)||!(resp?.result===true||resp===true))return;
+  if(await updateRoomInfo(title,cover))editDialogVisible.value=false;
+  }finally{editing=false}
 }
 
+const sending=ref(false);
 async function sendMessage() {
-  if (!inputMessage.value.trim()) return;
-  const content = inputMessage.value.trim().slice(0, 50);
-  const uid = accountStore.userInfo?.userID ? String(accountStore.userInfo.userID) : '';
-  if (!uid) {
-    MessagePlugin.error('请先登录');
-    return;
-  }
-  try {
-    let liveIdStr = String((displayRoom.value as any)?.liveId || liveStore.liveId || '');
-    if (!liveIdStr && isMyRoom.value) {
-      try { await liveStore.ensureLiveId(); } catch {}
-      liveIdStr = String((displayRoom.value as any)?.liveId || liveStore.liveId || '');
+  const draft=inputMessage.value;
+  if(sending.value||!draft.trim()||disposed)return;
+  const content=Array.from(draft.trim()).slice(0,50).join('');
+  const uid=accountStore.userInfo?.userID, room=currentRoomId.value;
+  if(!uid){MessagePlugin.error('请先登录');return}
+  sending.value=true;
+  try{
+    if(!targetLiveId.value&&isMyRoom.value){
+      await liveStore.ensureLiveId();
+      if(disposed||uid!==accountStore.userInfo?.userID||room!==currentRoomId.value)return;
     }
-    if (!liveIdStr) {
-      MessagePlugin.error('当前未直播或未获取到房间ID');
-      return;
-    }
-    const res = await fetch(new URL('/api/acfun/danmu/send', getApiBase()).toString(), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ liveId: liveIdStr, content })
+    const liveId=targetLiveId.value,context=actionContext.value;
+    if(!liveId||(!isMyRoom.value&&!displayRoom.value?.isLive)){MessagePlugin.error('当前场次未确认，请刷新房间信息');return}
+    const res=await fetch(new URL('/api/acfun/danmu/send',getApiBase()).toString(),{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({liveId,content}),
+      signal:AbortSignal.timeout(15000)
     });
-    const result = await res.json();
-    if (result && result.success) {
+    const result=await res.json();
+    if(!fresh(context))return;
+    if(result?.success){
       MessagePlugin.success('弹幕已发送');
-      inputMessage.value = '';
-    } else {
-      MessagePlugin.error(String(result?.error || '发送失败'));
-    }
-  } catch (e: any) {
-    MessagePlugin.error(String(e?.message || '网络错误'));
-  }
+      if(inputMessage.value===draft)inputMessage.value='';
+    }else MessagePlugin.error(String(result?.error||'发送失败'));
+  }catch{
+    if(!disposed)MessagePlugin.error('发送结果未确认，请先核对弹幕记录');
+  }finally{sending.value=false}
 }
 
 function onInputKeydown(ev: KeyboardEvent) {
@@ -681,8 +707,8 @@ const myUidNum = computed(() => Number(accountStore.userInfo?.userID || 0));
 const currentRoom = computed(() => roomStore.getRoomById(currentRoomId.value || ''));
 const myManagerState = computed(() => Number(currentRoom.value?.myManagerState || 0));
 const selectedIsSelf = computed(() => Number(selectedUserId.value || 0) === myUidNum.value);
-const showSetManager = computed(() => isMyRoom.value && !selectedIsSelf.value);
-const showKickUser = computed(() => ((isMyRoom.value || myManagerState.value === 3) && !selectedIsSelf.value));
+const showSetManager = computed(() => ownsStream() && !!selectedUserId.value && !selectedIsSelf.value);
+const showKickUser = computed(() => !!myUidNum.value&&!!selectedUserId.value&&!!targetLiveId.value&&(ownsStream() || (!isMyRoom.value&&myManagerState.value === 3)) && !selectedIsSelf.value && selectedUserId.value!==Number(currentRoomId.value));
 let outsideHandler: any = null;
 let outsideClickHandler: any = null;
 let giftCollapseTimer: NodeJS.Timeout | null = null;
@@ -712,7 +738,11 @@ function updateUserMenuPosition() {
   if (!visible) { userMenuVisible.value = false; }
 }
 
+let managerBusy=false;
 async function setAsManager() {
+  if(managerBusy||disposed||!showSetManager.value)return;
+  const context=actionContext.value,name=selectedUserName.value;
+  managerBusy=true;
   try {
     const uid = String(selectedUserId.value || '');
     if (!uid) return;
@@ -720,8 +750,9 @@ async function setAsManager() {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ managerUID: uid })
     });
     const result = await res.json();
+    if(!fresh(context))return;
     if (result && result.success) {
-      MessagePlugin.success(`已设为房管：${selectedUserName.value}`);
+      MessagePlugin.success('已设为房管：'+name);
       try { await liveStore.fetchWatchingListForRoom(currentRoomId.value || ''); } catch {}
       hideUserMenu();
     } else {
@@ -729,10 +760,14 @@ async function setAsManager() {
     }
   } catch (e: any) {
     MessagePlugin.error(String(e?.message || '网络错误'));
-  }
+  }finally{managerBusy=false}
 }
 
+let kickContext='',kickUid=0,kicking=false;
 function promptKick() {
+  if(!showKickUser.value||kicking)return;
+  kickContext=actionContext.value;
+  kickUid=Number(selectedUserId.value);
   kickTargetName.value = selectedUserName.value || '';
   kickConfirmVisible.value = true;
   hideUserMenu();
@@ -753,26 +788,22 @@ async function openUserPage() {
 }
 
 async function confirmKick() {
-  try {
-    const liveID = String(liveStore.liveId || '');
-    const kickedUID = String(selectedUserId.value || '');
-    if (!liveID || !kickedUID) {
-      MessagePlugin.error('信息不完整');
-      return;
-    }
-    const res = await fetch(new URL('/api/acfun/manager/kick', getApiBase()).toString(), {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ liveID, kickedUID, kickType: 'author' })
+  if(kicking||!kickConfirmVisible.value||!showKickUser.value||!fresh(kickContext)||kickUid!==selectedUserId.value)return;
+  const context=kickContext,liveID=targetLiveId.value,kickedUID=String(kickUid);
+  const kickType=isMyRoom.value?'author':'manager';
+  kicking=true;
+  try{
+    const res=await fetch(new URL('/api/acfun/manager/kick',getApiBase()).toString(),{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({liveID,kickedUID,kickType})
     });
-    const result = await res.json();
-    if (result && result.success) {
-      MessagePlugin.success(`已将 ${kickTargetName.value} 踢出直播间`);
-      kickConfirmVisible.value = false;
-    } else {
-      MessagePlugin.error('操作失败，请重试');
-    }
-  } catch (e: any) {
-    MessagePlugin.error('操作失败，请重试');
-  }
+    const result=await res.json();
+    if(!fresh(context))return;
+    if(result?.success){
+      MessagePlugin.success('已将 '+kickTargetName.value+' 踢出直播间');
+      kickConfirmVisible.value=false;
+    }else MessagePlugin.error(String(result?.error||'操作失败'));
+  }catch{if(fresh(context))MessagePlugin.error('操作结果未确认，请核对房间状态')}
+  finally{kicking=false}
 }
 
 function onGiftMouseLeave() {
@@ -791,47 +822,34 @@ function onGiftMouseEnter() {
   try { if (giftCollapseTimer) { clearTimeout(giftCollapseTimer); giftCollapseTimer = null; } } catch {}
 }
 
-watch(() => messages.value.length, () => {
-  if (isAtBottom.value) {
-    scrollToBottom();
-  } else {
-    newMsgCount.value += 1;
-  }
+function cancelAutoScroll(){
+  if(autoScrollTimer.value)clearTimeout(autoScrollTimer.value);
+  autoScrollTimer.value=null;
+}
+function scheduleAutoScroll(){
+  cancelAutoScroll();
+  if(!isAtBottom.value)autoScrollTimer.value=setTimeout(scrollToBottomAnimated,6000);
+}
+watch(()=>messages.value.at(-1)?.id,(last,previous)=>{
+  if(!last)return;
+  if(isAtBottom.value||!previous){scrollToBottom();return}
+  const list=messages.value,idx=list.findIndex(m=>m.id===previous);
+  newMsgCount.value+=idx<0?list.length:list.length-1-idx;
 });
-
-watch(currentRoomId, (rid) => {
-  if (rid) {
-    try { liveStore.loadRoomMessageHistory(rid) } catch {}
-  }
-}, { immediate: true })
-
-onMounted(() => {
+watch(actionContext,()=>{
+  hideUserMenu();selectedAnchorEl.value=null;selectedUserId.value=null;
+  kickConfirmVisible.value=false;editDialogVisible.value=false;cancelAutoScroll();
+  newMsgCount.value=0;isAtBottom.value=true;
+  if(targetLiveId.value)summaryOverlayVisible.value=false;
+});
+watch(currentRoomId,(rid,old)=>{
+  if(old&&old!==rid)inputMessage.value='';
+  if(rid)void liveStore.loadRoomMessageHistory(rid);
+},{immediate:true});
+onMounted(()=>{
   liveStore.startPolling();
-  durationTimer.value = setInterval(() => {
-    now.value = Date.now();
-  }, 1000);
-  nextTick(() => {
-    if (chatContainer.value) {
-      chatContainer.value.addEventListener('scroll', updateScrollState);
-      chatContainer.value.addEventListener('mouseenter', () => {
-        if (autoScrollTimer.value) { clearTimeout(autoScrollTimer.value); autoScrollTimer.value = null; }
-      });
-      chatContainer.value.addEventListener('mouseleave', () => {
-        if (autoScrollTimer.value) { clearTimeout(autoScrollTimer.value); }
-        autoScrollTimer.value = setTimeout(() => { scrollToBottomAnimated(); }, 6000);
-      });
-      updateScrollState();
-    }
-  });
-  nextTick(() => { scrollToBottom(); });
-  // 初次拉取礼物榜数据，结束后 giftLoading=false
-  const rid = currentRoomId.value || '';
-  if (rid) {
-    giftLoading.value = true;
-    liveStore.fetchWatchingListForRoom(rid).finally(() => { giftLoading.value = false; });
-  } else {
-    giftLoading.value = false;
-  }
+  durationTimer.value=setInterval(()=>{if(liveStatus.value==='live')now.value=Date.now()},1000);
+  nextTick(scrollToBottom);
   // 收起机制改为 mouseleave（见模板 gift-leaderboard 容器），不再注册 document 级外部点击监听
   userMenuOutsideHandler = (ev: PointerEvent) => {
     try {
@@ -852,19 +870,27 @@ onMounted(() => {
 
 onUnmounted(() => {
   if (durationTimer.value) clearInterval(durationTimer.value);
-  liveStore.stopPolling();
-  try { chatContainer.value?.removeEventListener('scroll', updateScrollState); } catch {}
-  try { chatContainer.value?.removeEventListener('mouseenter', () => {}); } catch {}
-  try { chatContainer.value?.removeEventListener('mouseleave', () => {}); } catch {}
-  if (autoScrollTimer.value) { try { clearTimeout(autoScrollTimer.value); } catch {} autoScrollTimer.value = null }
+  disposed=true;
+  liveStore.stopGlobalWatchingListPolling();
+  cancelAutoScroll();
   // 无 document 监听需移除
   if (giftCollapseTimer) { try { clearTimeout(giftCollapseTimer); } catch {} giftCollapseTimer = null }
   try { document.removeEventListener('pointerdown', userMenuOutsideHandler as any); } catch {}
 });
 
+watch([currentRoomId,targetLiveId],([rid,live])=>{
+  liveStore.stopGlobalWatchingListPolling();
+  if(!rid||!live){giftLoading.value=false;return}
+  giftLoading.value=true;
+  liveStore.startGlobalWatchingListPolling();
+  void liveStore.fetchWatchingListForRoom(rid).finally(()=>{
+    if(!disposed&&rid===currentRoomId.value&&live===targetLiveId.value)giftLoading.value=false;
+  });
+},{immediate:true});
+
 function onAvatarError(e: Event) {
   const t = e.target as HTMLImageElement
-  if (t) t.src = '/default-avatar.svg'
+  if(t&&!t.src.endsWith('/default-avatar.svg'))t.src='default-avatar.svg'
 }
 
 const summaryOverlayVisible = ref(false);

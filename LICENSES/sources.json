@@ -1,0 +1,53 @@
+[
+  {
+    "name": "wujie",
+    "repo": "Tencent/wujie",
+    "path": "LICENSE",
+    "ref": "v2.1.1",
+    "sha": "3c066a77caf073261b56524f2cdf9bcb012cec2b"
+  },
+  {
+    "name": "type-fest",
+    "repo": "sindresorhus/type-fest",
+    "path": "license-mit",
+    "ref": "v3.13.1",
+    "sha": "fa7ceba3eb4a9657a9db7f3ffca4e4e97a9019de"
+  },
+  {
+    "name": "lodash-unified",
+    "version": "1.0.3",
+    "url": "https://registry.npmjs.org/lodash-unified/1.0.3",
+    "license": "MIT",
+    "author": "Jack Works",
+    "integrity": "sha512-WK9qSozxXOD7ZJQlpSqOT+om2ZfcT4yO+03FuzAHD0wF6S0l0090LRPDx3vhTTLZ8cFKpBn+IOcVXK6qOcIlfQ==",
+    "standardText": "https://spdx.org/licenses/MIT.html",
+    "review": "No package-specific copyright notice located. Author is metadata only.",
+    "supplementSHA256": "04128472ced49d53e967d7fd96be3adac25f7daeda0a2a211e17131463f09400"
+  },
+  {
+    "name": "webworkify-webpack",
+    "version": "2.1.5",
+    "url": "https://registry.npmjs.org/webworkify-webpack/2.1.5",
+    "license": "MIT",
+    "author": "Boris Sirota",
+    "integrity": "sha512-2akF8FIyUvbiBBdD+RoHpoTbHMQF2HwjcxfDvgztAX5YwbZNyrtfUMgvfgFVsgDhDPVTlkbb5vyasqDHfIDPQw==",
+    "standardText": "https://spdx.org/licenses/MIT.html",
+    "ref": "2e7827dc8e88a4eb45055d0cc7a0597de0d4fd99",
+    "review": "No package-specific copyright notice located. Author is metadata only.",
+    "supplementSHA256": "7d335852820f1badc63f4214261b17e1cd6938092deffd9f7dc8f8821083d0ad"
+  },
+  {
+    "name": "vue-cropper",
+    "version": "1.1.4",
+    "url": "https://registry.npmjs.org/vue-cropper/1.1.4",
+    "license": "ISC",
+    "author": "xyxiao001",
+    "integrity": "sha512-5m98vBsCEI9rbS4JxELxXidtAui3qNyTHLHg67Qbn7g8cg+E6LcnC+hh3SM/p94x6mFh6KRxT1ttnta+wCYqWA==",
+    "standardText": "https://spdx.org/licenses/ISC.html",
+    "ref": "c8fc99fd96020797489dc49d84242755a78098b1",
+    "upstream": "https://github.com/xyxiao001/vue-cropper/blob/c8fc99fd96020797489dc49d84242755a78098b1/LICENSE",
+    "upstreamLicense": "MIT",
+    "review": "Registry ISC and repository MIT differ. No dual license inferred.",
+    "supplementSHA256": "c985479f6f5797bdbc47ef982647301c2e4ccb950b266bc5eedb0c9faeb9207b"
+  }
+]

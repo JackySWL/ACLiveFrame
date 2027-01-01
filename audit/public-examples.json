@@ -1,0 +1,44 @@
+[
+  {
+    "file": "resources/app/node_modules/@types/node/fs.d.ts",
+    "tag": "user-path",
+    "reason": "Documentation example USERNAME or ellipsis",
+    "sha256": "e6a2a1eecdb48e9a9eb36d115e212664f20710530e5ec32bbea84bf36979d2c7"
+  },
+  {
+    "file": "resources/app/node_modules/conf/node_modules/env-paths/index.d.ts",
+    "tag": "user-path",
+    "reason": "Documentation example USERNAME or ellipsis",
+    "sha256": "c5d47c05bc95807e6c295797f101642d22c2b7549393cf772048f0ae6f180236"
+  },
+  {
+    "file": "resources/app/node_modules/conf/node_modules/env-paths/readme.md",
+    "tag": "user-path",
+    "reason": "Documentation example USERNAME or ellipsis",
+    "sha256": "3b663061ba7935154f32d810480c945df80fef7ec4a9068fdd062b7f412f245a"
+  },
+  {
+    "file": "resources/app/node_modules/happy-dom/lib/fetch/certificate/FetchHTTPSCertificate.js",
+    "tag": "key-block",
+    "reason": "Public happy-dom 21.0.4 bundled fetch fixture, not a user credential",
+    "sha256": "0beb738f269d902037f790d6227a629121cfd2280b0bb96b44abc4e363ce4d6a"
+  },
+  {
+    "file": "resources/app/node_modules/happy-dom/src/fetch/certificate/FetchHTTPSCertificate.ts",
+    "tag": "key-block",
+    "reason": "Public happy-dom 21.0.4 bundled fetch fixture, not a user credential",
+    "sha256": "fb5b45345ead4b7cc6d42f18397cc2ca872e6131113c8ab45ed243402062387a"
+  },
+  {
+    "file": "resources/app/node_modules/node-gyp/node_modules/env-paths/index.d.ts",
+    "tag": "user-path",
+    "reason": "Documentation example USERNAME or ellipsis",
+    "sha256": "6bc60b4956b1e7f38b44938f14aeaf6fc79f1aa72a8a3281116521a418c968af"
+  },
+  {
+    "file": "resources/app/node_modules/node-gyp/node_modules/env-paths/readme.md",
+    "tag": "user-path",
+    "reason": "Documentation example USERNAME or ellipsis",
+    "sha256": "0e7e14cbbc73f780195e6115b26acfb561741bab0860e954b1780271b1566966"
+  }
+]

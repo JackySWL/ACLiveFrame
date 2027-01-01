@@ -159,18 +159,28 @@ export function registerSse({ app, diagnosticsService, dataManager, overlayManag
       return String(v);
     };
 
+    let closed=false;
     const cleanup = (reason: string) => {
+      if(closed)return;
+      closed=true;
       try { unsubscribeOverlay?.(); } catch {}
       try { unsubscribeStore?.(); } catch {}
       try { clearInterval(heartbeat); } catch {}
+      const active=connectionManager.getConnection(pluginId,type,clientId);
       try { res.end(); } catch {}
+      if(active && active.response!==res)return;
       try { statusManager.overlayClientDisconnected(pluginId, clientId); } catch {}
       try { overlaySubscriptionRegistry.unregister(pluginId, clientId); } catch {}
       try { connectionManager.unregister(pluginId, type, clientId); } catch {}
       reporter.warn("sse_cleanup", { pluginId, type, clientId, reason });
     };
 
+    req.once("close",()=>cleanup("client_close"));
+    res.once("close",()=>cleanup("response_close"));
+    res.once("error",()=>cleanup("response_error"));
     const safeWrite = (env: PluginOverlaySseEnvelope, bypassFilter = false): boolean => {
+      if(closed)return false;
+      if(connectionManager.getConnection(pluginId,type,clientId)?.response!==res){cleanup("superseded");return false}
       const kind = String(env.kind || "unknown").toLowerCase();
       if (res.writableEnded || res.writableFinished || (res as any).destroyed) {
         cleanup("response_closed");
@@ -190,7 +200,7 @@ export function registerSse({ app, diagnosticsService, dataManager, overlayManag
       }
       if ((res as any).writableNeedDrain) {
         const drops = connectionManager.recordDrop(pluginId, type, clientId);
-        reporter.warn("sse_backpressure_drop", { pluginId, type, clientId, channel, event: kind, meta: { drops } });
+        if(drops===1||drops%25===0)reporter.warn("sse_backpressure_drop", { pluginId, type, clientId, channel, event: kind, meta: { drops } });
         if (drops > BACKPRESSURE_DROP_LIMIT) {
           reporter.error("sse_backpressure_close", { pluginId, type, clientId, channel, event: kind, meta: { drops } });
           cleanup("backpressure");
@@ -198,9 +208,8 @@ export function registerSse({ app, diagnosticsService, dataManager, overlayManag
         return false;
       }
       try {
-        if ((env as any)?.id) res.write(`id: ${(env as any).id}\n`);
-        res.write(`event: ${kind}\n`);
-        res.write(`data: ${JSON.stringify(env)}\n\n`);
+        const prefix=(env as any)?.id?'id: '+String((env as any).id).replace(/[\r\n]/g,'')+'\n':'';
+        res.write(prefix+'event: '+kind.replace(/[\r\n]/g,'')+'\ndata: '+JSON.stringify(env)+'\n\n');
         connectionManager.resetDrop(pluginId, type, clientId);
         connectionManager.markActivity(pluginId, type, clientId);
         return true;
@@ -352,6 +361,7 @@ export function registerSse({ app, diagnosticsService, dataManager, overlayManag
       // Store snapshot (if subscribed)
       sendStoreSnapshotIfNeeded();
 
+      if(closed)return;
       unsubscribeOverlay = dataManager.subscribe(channel!, sendRecord as any, undefined);
       unsubscribeStore = dataManager.subscribe(readonlyStoreChannel, sendStoreRecord as any, undefined);
     } else {
@@ -387,23 +397,25 @@ export function registerSse({ app, diagnosticsService, dataManager, overlayManag
         reporter.warn("replay_renderer_failed", { pluginId, type, clientId, error });
       }
 
+      if(closed)return;
       unsubscribeOverlay = dataManager.subscribe(channel, sendRecord as any, undefined);
       // 始终订阅 readonly-store 渠道，实际是否推送由 storeKeys + filterStorePayload 决定
       unsubscribeStore = dataManager.subscribe(readonlyStoreChannel, sendStoreRecord as any, undefined);
     }
     try { statusManager.overlayClientConnected(pluginId, clientId); } catch {}
+    if(closed)return;
     heartbeat = setInterval(() => {
       const now = Date.now();
-      writeEnvelope({
+      if(!writeEnvelope({
         ts: now,
         pluginId,
         kind: "heartbeat",
         payload: { ts: now },
-      }, true);
+      }, true))return;
       connectionManager.markHeartbeat(pluginId, type, clientId);
       try { statusManager.overlayClientHeartbeat(pluginId, clientId); } catch {}
     }, SSE_HEARTBEAT_MS);
-    req.on("close", () => cleanup("client_close"));
+    heartbeat.unref?.();
   });
 
   const publishOverlayMessage = (msg: any) => {

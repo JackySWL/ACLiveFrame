@@ -52,6 +52,11 @@ class MessageCenter {
   private subscribers: Map<string, Set<Subscriber>> = new Map();
   private queues: Map<string, MessageRecord[]> = new Map();
   private lastId = 0;
+  private pending = new Map<string,string[]>();
+  private queuedChars = 0;
+  private flushTimer?:NodeJS.Timeout;
+  private rotationSeq=0;
+  private lastDiskWarning=0;
   // Default cap; per-kind caps are applied via getQueueLimit().
   private maxQueueSizePerChannel = 1000;
   private persistDir: string;
@@ -78,6 +83,8 @@ class MessageCenter {
     }
     // periodic cleanup for TTL expiry
     this.cleanupTimer = setInterval(() => this.cleanupExpired(), 10_000);
+    this.cleanupTimer.unref?.();
+    app.once('will-quit',()=>{this.flush();clearInterval(this.cleanupTimer)});
   }
 
   private getQueueLimit(channel: string, meta?: Record<string, any> | undefined): number {
@@ -96,7 +103,7 @@ class MessageCenter {
     if (kind === 'config') return 200;
     if (kind === 'shortcut') return 200;
     if (kind === 'readonly-store' || kind === 'renderer-store') return 200;
-    if (kind === 'mainMessage' || kind === 'uiMessage' || kind === 'ui') return 500;
+    if (kind === 'mainmessage' || kind === 'uimessage' || kind === 'ui') return 500;
 
     // Channel-based fallback heuristics
     if (ch.includes(':overlay')) return hasSubs ? 200 : 60;
@@ -109,7 +116,7 @@ class MessageCenter {
   publish<T = any>(channel: string, payload: T, options: PublishOptions = {}): MessageRecord<T> {
     const now = Date.now();
     const id = String(++this.lastId);
-    const ttlMs = options.ttlMs;
+    const ttlMs = Number.isFinite(options.ttlMs) ? Math.max(0,options.ttlMs!) : undefined;
     const record: MessageRecord<T> = {
       id,
       channel,
@@ -136,24 +143,50 @@ class MessageCenter {
     // notify subscribers
     const subs = this.subscribers.get(channel);
     if (subs && subs.size > 0) {
-      for (const cb of subs) {
+      for (const cb of [...subs]) {
         try { cb(record); } catch {}
       }
     }
 
   
     // persistence (append-only JSONL per channel)
-    if (options.persist) {
-      const file = this.getChannelFile(channel);
-      try {
-        this.ensureRotate(channel, file);
-        fs.promises.appendFile(file, JSON.stringify(record) + '\n').catch(() => {});
-      } catch {}
+    if(options.persist){
+      try{
+        const line=JSON.stringify(record)+'\n';
+        const file=this.getChannelFile(channel);
+        const list=this.pending.get(file) || [];
+        list.push(line);this.pending.set(file,list);
+        this.queuedChars+=line.length;
+        if(this.queuedChars>=131072 || list.length>=256)this.flush();
+        else if(!this.flushTimer){
+          this.flushTimer=setTimeout(()=>this.flush(),75);
+          this.flushTimer.unref?.();
+        }
+      }catch(err){this.diskWarning(err)}
     }
     return record;
   }
 
   /** Subscribe to a channel; caller can optionally replay sinceId */
+  private diskWarning(err:unknown){
+    if(Date.now()-this.lastDiskWarning<10000)return;
+    this.lastDiskWarning=Date.now();
+    console.warn('[MessageCenter] 无法追加本地插件消息记录',err instanceof Error?err.message:String(err));
+  }
+  // Keep ordering per file. Rotate on the same boundary as the write, never mid-append.
+  flush(){
+    if(this.flushTimer)clearTimeout(this.flushTimer);
+    this.flushTimer=undefined;
+    const batch=this.pending;
+    this.pending=new Map();this.queuedChars=0;
+    for(const [file,lines] of batch){
+      try{
+        this.ensureRotate(file);
+        fs.appendFileSync(file,lines.join(''),'utf8');
+      }catch(err){this.diskWarning(err)}
+    }
+  }
+
   subscribe<T = any>(channel: string, subscriber: Subscriber<T>, sinceId?: string): () => void {
     let set = this.subscribers.get(channel);
     if (!set) { set = new Set(); this.subscribers.set(channel, set); }
@@ -161,10 +194,7 @@ class MessageCenter {
 
     // replay from in-memory queue
     if (sinceId) {
-      const q = this.queues.get(channel) || [];
-      const startIdx = q.findIndex(m => m.id === sinceId);
-      const slice = startIdx >= 0 ? q.slice(startIdx + 1) : q;
-      for (const m of slice) {
+      for (const m of this.getRecent(channel,sinceId)) {
         try { (subscriber as Subscriber)(m as any); } catch {}
       }
     }
@@ -180,9 +210,16 @@ class MessageCenter {
   /** Get recent messages for a channel, optionally after an id */
   getRecent<T = any>(channel: string, sinceId?: string): MessageRecord<T>[] {
     const q = this.queues.get(channel) || [];
-    if (!sinceId) return q.slice();
-    const idx = q.findIndex(m => m.id === sinceId);
-    return idx >= 0 ? q.slice(idx + 1) : q.slice();
+    const now=Date.now();
+    const out:MessageRecord<T>[]=[];
+    const cursor=sinceId&&/^\d+$/.test(sinceId)?Number(sinceId):0;
+    const valid=cursor>0&&cursor<=this.lastId;
+    for(const msg of q){
+      if(msg.expireAt!==undefined&&msg.expireAt<=now)continue;
+      if(valid&&Number(msg.id)<=cursor)continue;
+      out.push(msg);
+    }
+    return out;
   }
 
   hasSubscribers(channel: string): boolean {
@@ -282,10 +319,10 @@ class MessageCenter {
   private cleanupExpired(): void {
     const now = Date.now();
     for (const [channel, q] of this.queues.entries()) {
-      const filtered = q.filter(m => !m.expireAt || m.expireAt > now);
-      if (filtered.length !== q.length) {
-        this.queues.set(channel, filtered);
-      }
+      let j=0;
+      for(const m of q)if(m.expireAt===undefined||m.expireAt>now)q[j++]=m;
+      if(!j)this.queues.delete(channel);
+      else q.length=j;
     }
   }
 
@@ -296,21 +333,21 @@ class MessageCenter {
   }
 
   
-  private ensureRotate(channel: string, currentFile: string): void {
+  private ensureRotate(currentFile: string): void {
     try {
       const stat = fs.existsSync(currentFile) ? fs.statSync(currentFile) : null;
       if (stat && stat.size >= this.maxFileSizeBytes) {
         const base = path.basename(currentFile, '.jsonl');
         const dir = path.dirname(currentFile);
-        const ts = Date.now();
+        const ts = Date.now()+'-'+String(++this.rotationSeq).padStart(8,'0');
         const rotated = path.join(dir, `${base}.${ts}.jsonl`);
-        try { fs.renameSync(currentFile, rotated); } catch {}
-        try { fs.writeFileSync(currentFile, ''); } catch {}
+        // If rotation fails, leave the original intact and append to it.
+        fs.renameSync(currentFile, rotated);
         // prune old rotated files
         const prefix = `${base}.`;
-        const files = fs.readdirSync(dir).filter(f => f.startsWith(prefix) && f.endsWith('.jsonl'))
+        const files = fs.readdirSync(dir).filter(f => f.startsWith(prefix) && /^\d{13}(?:-\d+)?\.jsonl$/.test(f.slice(prefix.length)))
           .map(f => ({ f, mtime: fs.statSync(path.join(dir, f)).mtimeMs }))
-          .sort((a, b) => b.mtime - a.mtime);
+          .sort((a, b) => b.mtime - a.mtime || b.f.localeCompare(a.f));
         const excess = files.slice(this.maxRotatedFilesPerChannel);
         for (const ex of excess) {
           try { fs.unlinkSync(path.join(dir, ex.f)); } catch {}

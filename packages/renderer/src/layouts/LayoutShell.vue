@@ -1,18 +1,31 @@
 <template>
-  <div class="layout-shell" :class="{ 'window-layout': isWindowLayout }">
+  <div class="layout-shell" :class="{ 'window-layout': isWindowLayout, 'club-layout': wideClub }">
     <!-- Topbar 区域 (40px 高度) -->
     <Topbar v-if="!isWindowLayout" class="layout-topbar" />
+    <div v-if="!isWindowLayout&&clubToast&&clubToast.until>now" class="club-update" role="status" data-club-update>
+      <strong>桃友会 <span v-if="clubToast.count>1">· {{clubToast.count===80?'80+':clubToast.count}} 条新动态</span></strong>
+      <div>{{clubToast.body}}</div>
+      <small v-if="clubToast.count>1">可在「月度统计」回看</small>
+    </div>
     
+    <div v-if="!isWindowLayout&&studio?.rehearsal" class="lab-strip" role="status">
+      <strong>模拟直播{{studio.rehearsal.status==='paused'?' · 已暂停':studio.rehearsal.status==='offline'?' · 模拟掉线':''}}</strong>
+      <span>OBS 挂件已切到彩排，互动不计入正式统计</span>
+      <button @click="$router.push('/live/room?tab=simulation')">模拟控制台</button>
+      <button @click="endLab">结束模拟</button>
+    </div>
     <!-- 主要内容区域 -->
     <div class="layout-main" :class="{ 'no-topbar': isWindowLayout }">
       <!-- Sidebar 导航区域 (208px 宽度) -->
-      <Sidebar v-if="!isWindowLayout" class="layout-sidebar" />
+      <Sidebar v-if="!isWindowLayout" v-show="!sidebar.collapsed" class="layout-sidebar" />
       
       <!-- RouterView 内容区域 (816x728px 可用空间) -->
-      <div class="layout-content" :class="{ 'full': isWindowLayout }">
-        <KeepAlive :max="10" :exclude="noCacheRoutes">
-          <RouterView :key="$route.fullPath" />
-        </KeepAlive>
+      <div class="layout-content" :class="{ 'full': isWindowLayout || sidebar.collapsed }">
+        <RouterView v-slot="{ Component, route: matched }">
+          <KeepAlive :key="studio?.version || 0" :max="5" :include="['ApiDocs', 'EventsHistory', 'Stats']">
+            <component :is="Component" :key="matched.path==='/system/rescue'?matched.path:matched.path==='/system/develop'&&matched.query.section==='faq'?'help-faq':matched.fullPath" />
+          </KeepAlive>
+        </RouterView>
       </div>
     </div>
   </div>
@@ -21,25 +34,29 @@
 <script setup lang="ts">
 import { RouterView, useRoute } from 'vue-router';
 import { computed } from 'vue';
+import {state as studio,clubToast,now,act} from '../stores/studio'
 import Topbar from '../components/Topbar.vue';
 import Sidebar from '../components/Sidebar.vue';
 
+import {useSidebarStore} from '../stores/sidebar'
+const sidebar=useSidebarStore()
+function endLab(){
+ const id=studio.value?.rehearsal?.id
+ if(id)void act('simulation',{id,op:'end'},'已恢复正式挂件')
+}
 const route = useRoute();
+const wideClub = computed(()=>route.path==='/live/peach-club'||(
+  route.path==='/plugins/management'&&['draw','songs','sing'].includes(String(route.query.tab))))
 const isWindowLayout = computed(() => (route.meta as any)?.layout === 'window');
 
-// 不缓存的路由（通常是动态内容或实时页面）
-const noCacheRoutes = computed(() => {
-  const routeName = route.name as string;
-  // 直播相关页面不缓存，因为状态经常变化
-  const liveRoutes = ['LiveRoom', 'LiveManage', 'LiveDanmu', 'LiveCreate'];
-  // 插件页面不缓存，避免状态冲突
-  const pluginRoutes = ['PluginFramePage', 'WindowFramePluginPage', 'OverlayFramePluginPage'];
-
-  return [...liveRoutes, ...pluginRoutes].includes(routeName) ? [routeName] : [];
-});
+// Cache only static pages. Each live route owns its polling and IPC subscriptions.
 </script>
 
 <style scoped>
+.lab-strip{display:flex;flex:none;align-items:center;gap:12px;padding:6px 16px;background:#fff1cf;color:#713809;font-size:14px}
+.lab-strip span{flex:1}
+.lab-strip button{border:1px solid #ad660b;background:white;color:#793a00;padding:4px 12px;border-radius:6px;cursor:pointer}
+.lab-strip button:last-child{background:#803e00;color:white}
 .layout-shell {
   width: 100vw;
   height: 100vh;
@@ -96,6 +113,12 @@ const noCacheRoutes = computed(() => {
   max-width: 816px;
 }
 
+.layout-shell.club-layout { min-height: 0; }
+.club-update{position:fixed;left:15px;bottom:14px;z-index:950;max-width:min(360px,45vw);pointer-events:none;overflow-wrap:anywhere;padding:9px 14px;border-radius:11px;background:#212040f7;color:#fffbf6;border:1px solid #ffc5b6aa;box-shadow:0 3px 14px #19132c20;font-size:14px;line-height:1.6}
+.club-update strong{color:#ffcfdf;font-size:13px}
+.club-update small{color:#dfddff}
+.club-update div{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.club-layout .layout-content { max-width:none; min-width:0; }
 .layout-content.full {
   width: 100%;
   max-width: none;

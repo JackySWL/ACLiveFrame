@@ -1,10 +1,10 @@
 <template>
   <div class="topbar">
     <!-- 左侧：应用标题和拖拽区域 -->
-    <div
-      class="topbar-left"
-      data-tauri-drag-region
-    >
+    <div class="topbar-left" :class="{ 'overlay-open': showRoomDrawer || showAccountCard || pilot.open }">
+      <button class="sidebar-switch" type="button" :aria-expanded="!sidebar.collapsed" :aria-label="sidebar.collapsed?'展开菜单':'收起菜单'" :title="sidebar.collapsed?'展开菜单':'收起菜单'" @click="sidebar.toggleCollapse()">
+        <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1.5" y="3" width="17" height="14" rx="2"/><path d="M7 3v14" /><path :d="sidebar.collapsed?'M11 7l3 3-3 3':'M15 7l-3 3 3 3'"/></svg>
+      </button>
       <div class="app-title">
         <t-icon
           name="logo-github"
@@ -12,6 +12,8 @@
         />
         <span class="title-text">ACLiveFrame</span>
       </div>
+      <StudioPilot @login="login"/>
+      <div class="title-drag-space" aria-hidden="true"></div>
     </div>
      <!-- 房间状态指示器 -->
       <div
@@ -92,6 +94,7 @@
                 </t-button>
               </div>
               <t-divider style="margin: 8px 0;" />
+              <StudioAbout/>
               <div class="account-actions">
                 <t-button
                   v-if="!userInfo?.userID"
@@ -213,7 +216,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import StudioPilot from "./StudioPilot.vue"
+import { pilot } from '../stores/pilot'
+import {useSidebarStore} from '../stores/sidebar'
+const sidebar=useSidebarStore()
+import StudioAbout from "../components/StudioAbout.vue"
+import { ref, computed } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAccountStore } from '../stores/account';
 import { useRoomStore } from '../stores/room';
@@ -351,10 +359,7 @@ function getAttachElement(): HTMLElement | null {
 
  
 
-onMounted(() => {
-  // 初始化用户信息和房间状态
-  roomStore.loadRooms();
-});
+
 
 async function openCreatorCenter() {
   const url = 'https://member.acfun.cn/live-data-center';
@@ -399,14 +404,27 @@ async function openFeeds() {
   border-bottom: 1px solid var(--td-border-level-1-color);
   padding: 0 12px;
   user-select: none;
-  -webkit-app-region: drag; /* 启用拖拽 */
 }
 
+.sidebar-switch { -webkit-app-region:no-drag; cursor:pointer; display:grid; place-items:center; width:28px; height:28px; border:0; border-radius:5px; margin-right:4px; background:none; color:var(--td-text-color-secondary); }
+.sidebar-switch:hover { background:var(--td-bg-color-container-hover); color:var(--td-brand-color); }
 .topbar-left {
   flex: 1;
+  height: 100%;
   display: flex;
   align-items: center;
   min-width: 0;
+}
+
+.title-drag-space {
+  flex: 1;
+  align-self: stretch;
+}
+
+/* app-region 会继承。抽屉收起时遮罩仍铺满窗口，不能让它继承 drag。 */
+.topbar-left:not(.overlay-open) > .app-title,
+.topbar-left:not(.overlay-open) > .title-drag-space {
+  -webkit-app-region: drag;
 }
 
 .app-title {

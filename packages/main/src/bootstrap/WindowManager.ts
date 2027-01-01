@@ -1,5 +1,6 @@
+import { guardWindow } from '../security/policy';
 import { BrowserWindow } from 'electron';
-import { getLogManager } from '../logging/LogManager';
+import { consoleLevel, getLogManager } from '../logging/LogManager';
 import path from 'path';
 import { TrayManager } from './TrayManager';
 
@@ -45,22 +46,12 @@ export class WindowManager {
       webPreferences: {
         nodeIntegration: false,
         contextIsolation: true,
-        sandbox: false, // Sandbox is disabled for now, as per original config
-        preload: path.join(__dirname, '../../preload/dist/exposed.mjs'), // Path to the preload script (ESM)
+        sandbox: true,
+        preload: path.join(__dirname, '../../preload/dist/exposed.cjs'),
       },
     });
 
-    // 强制关闭响应头中的 CSP（Content-Security-Policy）
-    this.mainWindow.webContents.session.webRequest.onHeadersReceived((details, callback) => {
-      const headers = { ...details.responseHeaders } as Record<string, string | string[]>;
-      for (const key of Object.keys(headers)) {
-        const lower = key.toLowerCase();
-        if (lower === 'content-security-policy' || lower === 'x-content-security-policy' || lower === 'x-webkit-csp') {
-          delete headers[key];
-        }
-      }
-      callback({ responseHeaders: headers });
-    });
+    guardWindow(this.mainWindow.webContents);
 
     this.mainWindow.once('ready-to-show', () => {
       this.mainWindow?.show();
@@ -94,10 +85,10 @@ export class WindowManager {
 
     try {
       const lm = getLogManager();
-      this.mainWindow.webContents.on('console-message', (_event, level, message, line, sourceId) => {
+      this.mainWindow.webContents.on('console-message', ({ level, message, lineNumber: line, sourceId }) => {
         try {
-          const lvl = level === 2 ? 'error' : level === 1 ? 'warn' : 'info';
-          lm.addLog('renderer', `[${sourceId}:${line}] ${String(message)}`, lvl as any);
+          const lvl = consoleLevel(level);
+          lm.addLog('renderer', `[${sourceId}:${line}] ${String(message)}`, lvl);
         } catch {}
       });
     } catch {}

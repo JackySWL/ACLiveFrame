@@ -1,0 +1,13 @@
+{
+  "lockSHA256": "a735eba4477b20179e004827ff21044fa6cbadddc5ef0483f1848c6f492b1d10",
+  "scope": "npm lock registry packages only",
+  "records": 234594,
+  "maxModified": "2026-12-19T01:15:04.450542202Z",
+  "sha256": "5e0a8ed3d3238719ef2046ff8f4b889d0f1c6f7429235301caee05872dba87cb",
+  "nameVersions": 500,
+  "evaluated": 1285,
+  "unresolved": [],
+  "hits": [],
+  "comparedLockSHA256": "2ce6ab26755e8778997a0d39b0d755a5c96c10ddd6a1e7696374783e1dbe04d3",
+  "lockChange": "R5.3.0 version metadata only. Every node_modules entry compared equal. Same offline registry dataset."
+}

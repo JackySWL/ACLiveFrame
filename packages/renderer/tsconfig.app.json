@@ -5,17 +5,18 @@
 
     /* Linting */
     "strict": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "noUnusedLocals": false,
     "noUnusedParameters": false,
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true,
-    "ignoreDeprecations": "5.0",
+    "ignoreDeprecations": "6.0",
     "baseUrl": ".",
     "types": ["node"],
     "paths": {
       "@/*": ["src/*"],
-      "acfunlive-http-api": ["../main/node_modules/acfunlive-http-api/dist/index.d.ts"],
-      "acfunlive-http-api/*": ["../main/node_modules/acfunlive-http-api/dist/*"]
+      "acfunlive-http-api": ["../../node_modules/acfunlive-http-api/dist/index.d.ts"],
+      "acfunlive-http-api/*": ["../../node_modules/acfunlive-http-api/dist/*"]
     },
     
   },

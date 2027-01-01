@@ -1,0 +1,274 @@
+/* Four milestones from the same set of drawings for chat, pins and the local lookbook. */
+#stage,.story-stage{container-type:inline-size}
+[data-story]{
+ --line:#ffd89d;--title:#ffefae;--ink:#fffdf9;--spot:#ffffff36;--tint:#ffe6ad;--label:#462033;
+ --corner:17px;--contour:inset 0 -3px #0002;--tag:8px;--frame:1px;
+ --effect:story-bob;--particle:story-twinkle;--flare:story-light;--tempo:4s;
+ --horizon:linear-gradient(90deg,var(--line),transparent);
+ --ornament:radial-gradient(circle,var(--line) 0 1px,transparent 1.5px) 0 0/22px 17px;
+ --paint:linear-gradient(112deg,var(--from),var(--to));--edge-inset:4px;
+}
+[data-story][data-grade="10"]{--art:72px;--height:68px;--contrast:.27}
+[data-story][data-grade="66"]{--art:83px;--height:76px;--contrast:.43;--frame:1.5px}
+[data-story][data-grade="233"]{--art:96px;--height:88px;--contrast:.67;--frame:2px}
+[data-story][data-grade="520"]{--art:109px;--height:99px;--contrast:.87;--frame:2px}
+[data-story][data-grade=gift]{--art:0px;--height:0px;--contrast:.38}
+article.gift[data-story],.card[data-story],.capsule[data-story]{
+ position:relative;isolation:isolate;overflow:hidden;box-sizing:border-box;
+ border:var(--frame) solid var(--line)!important;border-radius:var(--corner);
+ background:radial-gradient(ellipse at 95% 25%,var(--spot),transparent 46%),var(--paint)!important;
+ color:var(--ink);box-shadow:var(--contour);text-shadow:none;overflow-wrap:anywhere;
+ --size:min(var(--art),31cqw);--pad:clamp(12px,4cqw,21px);
+}
+article.gift[data-story],.card[data-story]{
+ line-height:1.38;min-height:var(--height);
+ padding:10px calc(var(--size) + 11px) 11px var(--pad);
+}
+article.gift[data-story]::before,article.gift[data-story]::after,
+article.gift[data-story]>.af-mascot,article.gift[data-story]>.peach-edge{content:none;display:none}
+[data-story] .story-fx,[data-story] .story-fx>*{position:absolute;pointer-events:none;display:block}
+[data-story] .story-fx{z-index:-1;inset:0;overflow:hidden;border-radius:inherit}
+[data-story] .story-fx::before{content:"";position:absolute;inset:0;background:var(--pattern,none);opacity:.22}
+[data-story] .story-horizon{bottom:0;left:0;right:0;height:9px;background:var(--horizon);opacity:var(--contrast)}
+[data-story] .story-trail{right:-12px;top:50%;width:calc(var(--size) + 65px);aspect-ratio:1;border-radius:50%;translate:0 -50%;
+ background:radial-gradient(closest-side,var(--line),transparent 89%);opacity:.45}
+[data-story] .story-weather{top:-22%;right:0;width:48%;height:144%;background:var(--ornament);opacity:var(--contrast);
+ mask-image:linear-gradient(90deg,transparent,#000 65%)}
+[data-story]:is([data-grade="233"],[data-grade="520"]) .story-fx::after{
+ content:"";position:absolute;inset:var(--edge-inset);border-radius:var(--corner);pointer-events:none;
+ border:1px solid color-mix(in srgb,var(--line) 64%,transparent);opacity:.83
+}
+[data-story][data-grade="520"] .story-trail{
+ background:var(--aura,repeating-conic-gradient(from 20deg,var(--line) 0 2deg,transparent 3deg 16deg));
+ mask:radial-gradient(closest-side,transparent 26%,black 43%,transparent 94%);opacity:.52
+}
+[data-story] .story-art{
+ position:absolute;display:grid;place-items:center;right:4px;left:auto;top:50%;translate:0 -50%;width:var(--size);height:auto;aspect-ratio:10/8;grid-template:100% / 100%;
+ pointer-events:none;z-index:1;transform-origin:50% 68%;isolation:isolate;
+}
+article.gift[data-story]>.story-art img.icon,.card[data-story] .story-art img.icon{
+ width:100%;height:100%;margin:0;max-width:100%;max-height:100%;object-fit:contain;display:block;filter:drop-shadow(0 2px 1.3px #19073850)
+}
+[data-story][data-icon-mode] .story-art img.icon{object-fit:contain;padding:6%}
+[data-story] .story-art::after,[data-story] .story-art::before{
+ content:"";position:absolute;right:5%;top:8%;width:15%;height:20%;z-index:2;background:var(--tint);
+ clip-path:polygon(50% 0,60% 37%,100% 50%,60% 61%,50% 100%,40% 61%,0 50%,40% 37%)
+}
+[data-story] .story-art::before{top:62%;right:85%;width:10%;height:14%;background:white}
+[data-story] .story-name{
+ display:inline-flex;vertical-align:middle;align-items:center;gap:6px;white-space:nowrap;font:800 clamp(11px,3.55cqw,14px)/1.34 "Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+ padding:3px 8px;color:var(--label);margin-right:7px;border-radius:var(--tag);letter-spacing:.02em;
+ background:linear-gradient(115deg,var(--tint),var(--line));box-shadow:inset 0 1px 0 #ffffff91,0 1px 2px #38142a20
+}
+[data-story] .reward-rank{display:inline-flex;gap:2px;margin:0}
+[data-story] .reward-rank i{width:4px;height:4px;background:currentColor;display:block;transform:rotate(45deg);border-radius:1px}
+[data-story][data-grade="10"] .reward-rank{display:none}
+article.gift[data-story] .nickName,.card[data-story] .pin-author b{color:var(--title)!important;margin-right:0;overflow-wrap:anywhere;font-weight:800}
+article.gift[data-story]>.content{display:block;line-height:1.34;margin-top:3px;color:var(--ink);text-wrap:pretty;overflow-wrap:anywhere}
+article.gift[data-story] .face{max-width:1.28em;max-height:1.28em;margin-right:4px}
+article.gift[data-story] small{font-size:.74em}
+.card[data-story]{
+ --size:min(calc(var(--art) + 18px),32cqw);
+ padding:13px calc(var(--size) + 14px) 14px var(--pad);
+ display:flex;flex-direction:column;justify-content:center;gap:5px;
+ font-family:"Microsoft YaHei UI","Microsoft YaHei",sans-serif;font-weight:600;
+ min-height:calc(27px + var(--height));white-space:normal;
+}
+.card[data-story] .pin-head{display:grid;min-width:0;gap:6px;line-height:1.36;font-size:1em}
+.card[data-story] .story-ticket,.card[data-story] .pin-author{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}
+.card[data-story] .story-name{margin:0;font-size:clamp(11px,3.3cqw,14px)}
+.card[data-story] .pin-author strong{float:none;font-size:.89em;color:var(--title);font-variant-numeric:tabular-nums}
+.card[data-story] .pin-author strong::before{content:"·";padding-right:.38em}
+.card[data-story] .pin-author .face{width:1.25em;height:1.25em;margin:0;border:1px solid var(--line)}
+.card[data-story] .story-ticket .timer,.card[data-story] .story-ticket .frozen{
+ font:700 clamp(11px,3.2cqw,14px)/1.5 "Microsoft YaHei",sans-serif;color:var(--ink);opacity:.96;
+ font-variant-numeric:tabular-nums;margin-left:auto
+}
+.card[data-story] .en-copy{
+ margin:1px 0 0;line-height:1.5;white-space:pre-wrap;font-size:.94em;color:var(--ink);overflow-wrap:anywhere;flex-shrink:0
+}
+.card[data-story] .en-msg{font-size:inherit}
+.card[data-story] .en-more{font-size:.73em;font-weight:600;color:var(--title)}
+.card[data-story][data-grade=gift]{--size:3px}
+.card[data-story][data-grade=gift] .story-trail{background:var(--aura);opacity:.25}
+.capsule[data-story]{border-radius:23px!important;color:var(--ink);font-family:"Microsoft YaHei",sans-serif;max-width:100%;text-overflow:ellipsis;white-space:nowrap}
+.capsule[data-story] .sc-elapsed{opacity:.58}
+.pin-preview>*{flex-shrink:0}
+
+/* New-year paper cut-outs, silk cords and red envelopes. */
+[data-story="lucky-lamb"]{
+ --corner:12px 27px 27px 12px;--tag:5px 10px 10px 5px;--line:#e46a43;--tint:#ffefa9;
+ --from:#ffedcd;--to:#ffbe8a;--title:#931d32;--ink:#5e1c28;--label:#781329;
+ --contour:inset 4px 0 #d73b3b,inset 0 0 0 3px #fff1be91;
+ --pattern:repeating-linear-gradient(45deg,transparent 0 16px,#fda24d36 16px 17px);
+ --horizon:radial-gradient(ellipse at 50% 105%,#ffdc8f 0 28%,#e63e365c 30% 43%,#ffde86 45% 54%,transparent 55%) 0 0/40px 12px;
+ --ornament:radial-gradient(circle,#ffe98a 1.5px,transparent 2px) 0 0/27px 31px,radial-gradient(circle,#ffecd2 1px,transparent 2px) 8px 14px/19px 22px;
+ --effect:story-hop;--particle:story-up;
+}
+[data-story="lucky-lamb"][data-grade="66"]{--from:#fd704f;--to:#b7163c;--title:#fff3ac;--ink:white;--line:#ffd674;--paint:linear-gradient(115deg,#a61934,#d62e40 60%,#ff8a51);--corner:20px 8px 20px 8px}
+[data-story="lucky-lamb"][data-grade="233"]{--from:#762443;--to:#ed502a;--title:#ffe594;--ink:#fff6d5;--line:#ffcc5d;--corner:15px;--tempo:2.8s;--effect:story-toss}
+[data-story="lucky-lamb"][data-grade="520"]{--from:#670f2a;--to:#d41a23;--title:#ffe898;--ink:#fff7df;--line:#ffd05b;--tint:#ffffbe;--corner:25px 11px;--effect:story-bow;--contour:inset 0 0 0 3px #8e1d2c,inset -12px -7px 32px #ffaf3170}
+[data-story="lucky-lamb"] .reward-rank i{border-radius:50%;width:5px;height:5px}
+.card[data-story="lucky-lamb"] .story-name{background:#9d1730;color:#fff5b9;border:1px solid #ffce63;border-radius:4px 10px}
+.card[data-story="lucky-lamb"] .en-copy{background:#fff5da;color:#6b1730;border-radius:4px 10px;padding:4px 10px;box-shadow:inset 3px 0 #eeaf4b}
+
+/* Frosted glass and snowbanks. */
+[data-story="snowy-cabin"]{
+ --from:#c7f7ff;--to:#a5dcff;--line:#63c7ef;--tint:#edffff;--title:#165483;--ink:#192e59;--label:#124567;
+ --corner:22px 22px 7px 22px;--tag:15px;--contour:inset 0 -5px #ffffff42,inset 0 3px #fff9;
+ --horizon:radial-gradient(ellipse at 50% 140%,white 0 56%,#a5eaff 58% 70%,transparent 72%) 0 0/94px 11px;
+ --ornament:radial-gradient(circle,#fff 0 2px,transparent 2.4px) 0 0/39px 32px,radial-gradient(circle,#d8feff 0 1.2px,transparent 1.6px) 12px 19px/23px 21px;
+ --particle:story-snow;--effect:story-rock;--tempo:5s
+}
+[data-story="snowy-cabin"][data-grade="66"]{--from:#2d638b;--to:#438dc2;--ink:#fff;--title:#ffeb9d;--line:#acffff;--corner:9px 30px 25px 9px}
+[data-story="snowy-cabin"][data-grade="233"]{--from:#14274c;--to:#235688;--ink:#e0f7ff;--title:#ffdb86;--line:#fcde98;--tint:#fff8cd;--corner:13px;--effect:story-glow}
+[data-story="snowy-cabin"][data-grade="520"]{--from:#112858;--to:#126577;--ink:white;--title:#9effee;--line:#acfff6;--tint:#adfff2;--paint:linear-gradient(115deg,#142347 27%,#284084 51%,#217a82 78%,#6cebc7);--aura:conic-gradient(#6bfff0,#bae7ff,#9481fd,#49ffe7,#6bfff0);--corner:27px 27px 10px 10px;--effect:story-bob}
+[data-story="snowy-cabin"] .reward-rank i{border-radius:50%}
+.card[data-story="snowy-cabin"] .pin-head{border-bottom:1px dashed color-mix(in srgb,currentColor 52%,transparent);padding-bottom:5px}
+
+/* Star chart and the whale's orbit. */
+[data-story="star-whale"]{
+ --from:#273567;--to:#2c579c;--line:#94defd;--title:#9efbff;--tint:#e3fcff;--label:#19335c;--ink:#fff;
+ --corner:30px 14px 30px 12px;--tag:20px;--effect:story-swim;--tempo:6s;
+ --horizon:repeating-radial-gradient(ellipse at 50% 180%,transparent 0 7px,#6ee7ff 8px 9px,transparent 10px 14px) 0 0/88px 13px;
+ --ornament:radial-gradient(circle,#fff 0 1px,transparent 1.8px) 0 0/22px 19px,radial-gradient(circle,#bdfcff 0 2px,transparent 2.5px) 0 5px/45px 40px;
+ --pattern:linear-gradient(-36deg,transparent 48%,#affaff55 48.5%,transparent 49%) 4px 12px/117px 84px;
+ --aura:repeating-conic-gradient(#ffea9e 0 3deg,transparent 4deg 10deg)
+}
+[data-story="star-whale"][data-grade="66"]{--from:#0b456e;--to:#127f97;--line:#7dfff2;--corner:15px 32px 16px 32px}
+[data-story="star-whale"][data-grade="233"]{--from:#2a2766;--to:#8650b8;--title:#ffd2fc;--line:#e4bbff;--corner:24px 9px;--tempo:4s}
+[data-story="star-whale"][data-grade="520"]{--from:#111a46;--to:#5358b2;--title:#ffeab3;--line:#ffe18b;--tint:#fff3cc;--corner:34px 13px 34px 13px;--spot:#44dbff72;--contour:inset 0 -5px #1dbbef60,inset 0 0 19px #62faff60}
+[data-story="star-whale"] .story-art::before{width:93%;height:48%;right:3%;top:29%;border:1.6px solid var(--line);border-radius:50%;clip-path:inset(0 5% 43% 5%);background:none;rotate:-23deg;z-index:-1}
+.card[data-story="star-whale"] .story-ticket .timer:before{content:"✦";margin-right:5px;color:var(--line)}
+.card[data-story="star-whale"] .en-copy{padding-left:10px;border-left:2px solid var(--line)}
+
+/* Matsuri lantern, paper fan and water reflections. */
+[data-story="hanabi-night"]{
+ --from:#3a234e;--to:#922f5c;--line:#ffaba1;--title:#ffdbad;--ink:#fff9ee;--label:#711c40;--tint:#ffe6b1;
+ --corner:8px 22px;--tag:3px 9px;--effect:story-swing;--tempo:4.6s;
+ --horizon:repeating-radial-gradient(circle at 50% 112%,transparent 0 2px,#ffb490 2.8px 3.7px) 0 0/23px 12px;
+ --ornament:repeating-conic-gradient(#ffe18d 0deg 4deg,transparent 5deg 24deg);
+ --particle:story-burst;--aura:repeating-conic-gradient(#fff 0 3deg,transparent 4deg 16deg);
+}
+[data-story="hanabi-night"] .story-weather{width:24%;height:auto;aspect-ratio:1;top:-8%;right:16%;mask-image:radial-gradient(closest-side,transparent 29%,black 64%,transparent)}
+[data-story="hanabi-night"] .story-art{transform-origin:50% 12%}
+[data-story="hanabi-night"][data-grade="66"]{--from:#75213e;--to:#db5139;--line:#ffe39f;--title:#ffefac;--corner:19px 19px 5px 5px}
+[data-story="hanabi-night"][data-grade="233"]{--from:#572461;--to:#ad3972;--line:#ffc2ec;--title:#ffd1e9;--effect:story-toss;--corner:23px 6px 6px 23px}
+[data-story="hanabi-night"][data-grade="520"]{--from:#151846;--to:#843482;--line:#ffce76;--title:#ffda84;--corner:12px;--spot:#ff656387;--effect:story-glow;--tempo:3.2s}
+.card[data-story="hanabi-night"] .story-ticket{padding:1px 0 5px;border-bottom:3px double #ffebad80}
+.card[data-story="hanabi-night"] .story-name{border-radius:3px;background:#fddc9e;border-left:5px solid #ef5556}
+
+
+/* Blossom glass. Petals on a hairline stem, and a translucent letter. */
+[data-story="sakura-glass"]{
+ --from:#ffe8f0;--to:#f9c5e1;--line:#f097bb;--tint:#fff3ea;--title:#9f265c;--label:#781645;--ink:#581838;
+ --corner:26px 24px 26px 6px;--tag:20px;--effect:story-swing;--particle:story-petals;--tempo:5.6s;
+ --contour:inset 0 2px #fffe,inset 0 -3px #e384b346;
+ --horizon:linear-gradient(104deg,transparent 2%,#fff9 33%,transparent 35% 36%,#fff7 39%,transparent 71%);
+ --ornament:radial-gradient(ellipse at 50% 50%,#fff8fc 0 14%,transparent 18%) 0 0/22px 32px,radial-gradient(ellipse,#ff9dbb 0 16%,transparent 21%) 11px 9px/34px 21px;
+ --aura:repeating-conic-gradient(from 3deg,#fffddb 0 12deg,transparent 15deg 37deg)
+}
+[data-story="sakura-glass"][data-grade="66"]{--from:#eadfff;--to:#f8c1e9;--title:#77337f;--line:#d59bde;--corner:9px 27px 27px;--effect:story-bob}
+[data-story="sakura-glass"][data-grade="233"]{--from:#82224e;--to:#c4627d;--title:#ffedaa;--ink:#fff3fd;--line:#ffcee6;--corner:30px 30px 9px 9px;--effect:story-rock}
+[data-story="sakura-glass"][data-grade="520"]{--from:#522151;--to:#a42e76;--title:#fff0bb;--ink:#fff9f0;--line:#ffdd96;--corner:25px 8px 25px 8px;--effect:story-bob;--spot:#ef94f2ae;--contour:inset 0 0 17px #ff8cdc8c}
+[data-story="sakura-glass"] .reward-rank i{width:5px;height:5px;border-radius:50% 50% 0 50%}
+.card[data-story="sakura-glass"] .story-name{border:1px solid #fff}
+.card[data-story="sakura-glass"] .en-copy{border-radius:15px 15px 15px 3px;padding:5px 10px;background:#fff8fcdb;color:#63123a}
+
+/* Confectionery: scalloped icing, sprinkles, wafer layers. */
+[data-story="cream-sweet"]{
+ --from:#fff2d0;--to:#ffcf9c;--line:#ef9565;--ink:#5e2b18;--title:#982f26;--tint:#ffefab;--label:#5c2323;
+ --corner:26px;--tag:11px;--effect:story-hop;--tempo:3.8s;--particle:story-up;
+ --contour:inset 0 -5px #7d271630,inset 0 3px #fff9;
+ --horizon:repeating-linear-gradient(120deg,#f2717e 0 8px,#fff2dd 8px 16px);
+ --ornament:radial-gradient(ellipse at 50% 50%,#f7717b 0 12%,transparent 18%) 0 0/21px 10px,radial-gradient(ellipse at center,#fff59a 0 12%,transparent 19%) 5px 0/12px 28px;
+ --aura:repeating-conic-gradient(#fff7dc 0 12deg,transparent 13deg 24deg)
+}
+[data-story="cream-sweet"] .story-fx::before{opacity:.72;height:12px;background:radial-gradient(ellipse at 50% 0,#fff6d9 0 53%,transparent 57%) 0 -3px/28px 12px}
+[data-story="cream-sweet"][data-grade="66"]{--from:#ffe2de;--to:#fdaaa5;--line:#f6808a;--tint:#fffce2;--title:#8e1d36;--effect:story-bow;--corner:30px 30px 13px 13px}
+[data-story="cream-sweet"][data-grade="233"]{--from:#d2fcf3;--to:#a2d9e7;--line:#6fc2b0;--tint:#fffed8;--title:#255364;--ink:#163f43;--label:#134848;--corner:18px 27px;--effect:story-rock}
+[data-story="cream-sweet"][data-grade="520"]{--from:#722037;--to:#c43c49;--line:#ffdc94;--tint:#fffce2;--title:#ffe4a2;--ink:#fff7dc;--spot:#ff9c4b89;--corner:25px;--effect:story-toss}
+[data-story="cream-sweet"] .reward-rank i{border-radius:50%;width:5px;height:5px}
+.card[data-story="cream-sweet"] .story-name{box-shadow:0 2px 0 #8c4c3652}
+.card[data-story="cream-sweet"] .en-copy{border-top:2px dotted currentColor;padding-top:4px}
+
+/* Coin-op sprites. No smooth easing, rounded tiles or soft flares. */
+[data-story="cyber-neon"]{
+ --from:#07113c;--to:#14395b;--line:#05f4f0;--ink:#eefeff;--title:#7afcf4;--tint:#8effff;--label:#131733;
+ --corner:2px;--tag:0;--effect:story-level;--tempo:2.4s;--particle:story-meter;--spot:transparent;
+ --contour:inset 5px 0 var(--line),inset 0 -4px #102569;
+ --pattern:linear-gradient(#66ebfc35 1px,transparent 1px) 0 0/15px 15px,linear-gradient(90deg,#66ebfc35 1px,transparent 1px) 0 0/15px 15px;
+ --horizon:repeating-linear-gradient(90deg,var(--line) 0 8px,transparent 8px 11px);
+ --ornament:repeating-linear-gradient(90deg,var(--line) 0 3px,transparent 3px 8px);
+ --aura:repeating-conic-gradient(#ff42b6 0 7deg,transparent 7deg 15deg)
+}
+[data-story="cyber-neon"][data-grade="66"]{--from:#231152;--to:#4d1479;--line:#ff67df;--title:#ffa4ea;--tint:#ffcaef;--tempo:2.1s}
+[data-story="cyber-neon"][data-grade="233"]{--from:#211448;--to:#004485;--line:#7cfaff;--title:#ec9eff;--tint:#ff9cff;--tempo:1.65s;--contour:inset 5px 0 #ff62df,inset 0 -4px #ff62df60}
+[data-story="cyber-neon"][data-grade="520"]{--from:#16092f;--to:#7119ae;--line:#ffde37;--tint:#fffab7;--title:#ffe56d;--tempo:1.4s;--contour:inset 5px 0 #ffea73,inset 0 -4px #ff34b5,inset 0 4px #33e7fc}
+[data-story="cyber-neon"] .story-art img.icon{image-rendering:pixelated}
+[data-story="cyber-neon"] .story-horizon{height:4px;bottom:5px;left:12px;right:50%}
+[data-story="cyber-neon"] .story-weather{top:auto;bottom:7%;width:32%;height:66%;opacity:.3;transform-origin:bottom;mask-image:repeating-linear-gradient(0deg,black 0 4px,transparent 4px 7px)}
+[data-story="cyber-neon"] .story-art::after,[data-story="cyber-neon"] .story-art::before{clip-path:polygon(34% 0,66% 0,66% 34%,100% 34%,100% 66%,66% 66%,66% 100%,34% 100%,34% 66%,0 66%,0 34%,34% 34%)}
+[data-story="cyber-neon"] .reward-rank i{width:4px;height:8px;transform:none;border-radius:0}
+.card[data-story="cyber-neon"] .story-ticket{font-family:Consolas,monospace;text-shadow:1px 1px #100329}
+.card[data-story="cyber-neon"] .story-name{text-shadow:none;background:var(--line);box-shadow:3px 3px #f711922e}
+.card[data-story="cyber-neon"] .en-msg::before{content:"> ";color:var(--line);font-family:Consolas,monospace}
+
+/* Obsidian jewellery: champagne foil, fluted fan and stone inlay. */
+[data-story="obsidian-gold"]{
+ --from:#1e1918;--to:#47332c;--line:#d9976b;--title:#ffdaa8;--ink:#fffaef;--label:#331d12;--tint:#fff8da;
+ --corner:5px;--tag:2px;--effect:story-glow;--tempo:6s;--particle:story-twinkle;
+ --contour:inset 0 0 0 3px #130f12,inset 0 0 0 4px #f2ca755e;
+ --pattern:repeating-linear-gradient(48deg,#ffc16728 0 1px,transparent 1px 17px),repeating-linear-gradient(-48deg,#ffc16728 0 1px,transparent 1px 17px);
+ --horizon:linear-gradient(90deg,transparent,var(--line),#ffffde,var(--line),transparent);
+ --ornament:repeating-conic-gradient(from 0deg at 66% 100%,transparent 0 7deg,#ffdd8578 7.3deg 8deg);
+ --aura:repeating-conic-gradient(#fff4a8 0 1deg,#ffb34870 2deg 4deg,transparent 4deg 11deg)
+}
+[data-story="obsidian-gold"] .story-horizon{height:2px;bottom:6px}
+[data-story="obsidian-gold"][data-grade="66"]{--from:#122427;--to:#204947;--title:#ffe096;--line:#e7bf7a;--corner:14px 2px;--effect:story-swing}
+[data-story="obsidian-gold"][data-grade="233"]{--from:#2d0d1a;--to:#7c2332;--title:#ffdf8f;--line:#edbe68;--corner:4px 16px;--effect:story-bow;--edge-inset:6px}
+[data-story="obsidian-gold"][data-grade="520"]{--from:#110e16;--to:#503818;--title:#ffde87;--line:#ffd560;--tint:#fff9d7;--corner:8px;--spot:#b177347a;--edge-inset:6px;--effect:story-bob}
+.card[data-story="obsidian-gold"] .story-name{font-family:"SimSun","Microsoft YaHei",serif;letter-spacing:.08em}
+.card[data-story="obsidian-gold"] .en-copy{border-top:1px solid var(--line);padding-top:4px}
+.card[data-story="obsidian-gold"] .story-ticket .timer{color:var(--title)}
+
+/* Restrict continuous effects to visible recent events. Keep static mode readable. */
+@keyframes story-hop{0%,34%,100%{transform:translateY(0)}13%{transform:translateY(-4px) rotate(-3deg)}23%{transform:translateY(2px)}}
+@keyframes story-bow{0%,50%,100%{transform:none}16%{transform:rotate(4deg) translateY(2px)}32%{transform:rotate(-3deg)}}
+@keyframes story-bob{50%{transform:translateY(-3px)}}
+@keyframes story-toss{0%,45%,100%{transform:none}16%{transform:translateY(-4px) rotate(5deg)}32%{transform:rotate(-3deg)}}
+@keyframes story-swing{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(3deg)}}
+@keyframes story-rock{0%,100%{transform:rotate(3deg)}50%{transform:rotate(-3deg)}}
+@keyframes story-glow{50%{transform:scale(1.045)}}
+@keyframes story-swim{0%,100%{transform:translate(-2px,2px) rotate(2deg)}50%{transform:translate(1px,-3px) rotate(-3deg)}}
+@keyframes story-level{0%,100%{transform:translateY(1px)}50%{transform:translateY(-3px)}}
+@keyframes story-meter{0%,100%{transform:scaleY(.4)}50%{transform:scaleY(1)}}
+@keyframes story-up{from{transform:translateY(9%)}to{transform:translateY(-9%)}}
+@keyframes story-snow{from{transform:translate(-4%,-8%)}to{transform:translate(2%,8%)}}
+@keyframes story-petals{from{transform:translate(5%,-8%) rotate(5deg)}to{transform:translate(-4%,8%) rotate(-7deg)}}
+@keyframes story-twinkle{50%{opacity:.16}}
+@keyframes story-burst{0%,52%,100%{opacity:0;transform:scale(.38)}17%{opacity:.85;transform:scale(.85)}51%{opacity:0;transform:scale(1.2)}}
+@keyframes story-light{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:no-preference){
+ .card[data-story][data-motion=on] .en-copy{max-height:4.5em;overflow:hidden;box-sizing:content-box}
+ .card[data-story][data-motion=on] .en-long{animation:en-read var(--read-time) linear infinite}
+ :is(.flow:not(.newest-first)>:nth-last-child(-n+4),.flow.newest-first>:nth-child(-n+4),.card)[data-story][data-motion=on]{
+  & .story-art{animation:var(--effect) var(--tempo) ease-in-out infinite}
+  & .story-weather{animation:var(--particle) var(--tempo) ease-in-out infinite alternate}
+  &[data-grade="520"] .story-trail{animation:var(--flare) 22s linear infinite}
+  &[data-story="cyber-neon"] .story-art,&[data-story="cyber-neon"] .story-weather{animation-timing-function:steps(4)}
+  &[data-story="cyber-neon"] .story-trail{animation-timing-function:steps(24)}
+ }
+}
+@container (max-width:337px){
+ [data-story] .story-name{gap:4px;margin-right:4px;padding-inline:6px}
+ [data-story] .reward-rank{display:none}
+ .card[data-story] .pin-author{gap:1px 4px}
+ .card[data-story] .story-ticket .timer::before{content:none}
+ .card[data-story]{padding-right:calc(var(--size) + 9px)}
+}
+@container (max-width:229px){
+ .card[data-story],article.gift[data-story]{--size:min(21cqw,var(--art));padding-left:9px;padding-right:calc(var(--size) + 8px)}
+ .card[data-story] .story-ticket .timer{margin-left:0}
+ [data-story] .story-name{white-space:normal}
+}

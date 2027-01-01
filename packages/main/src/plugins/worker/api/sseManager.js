@@ -28,12 +28,7 @@ function createSseManager(pluginId, apiBaseUrl, request) {
   let EventSourceImpl = null;
   
   try {
-    EventSourceImpl = require('eventsource');
-  } catch {
-    EventSourceImpl = null;
-  }
-  try {
-    EventSourceImpl = require('eventsource');
+    EventSourceImpl = require('eventsource').EventSource;
   } catch (e) {
     try { console.warn('[plugin-worker] require eventsource failed', e && e.message ? e.message : e); } catch {}
     EventSourceImpl = null;
